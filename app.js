@@ -985,8 +985,7 @@ async function fetchLrclibLyrics(artist, title) {
 }
 function parseLrcLines(lrc) {
   const res = [], re = /\[(\d{2}):(\d{2})\.(\d{2,3})\](.*)/;
-  for (const l of lrc.split('
-')) {
+  for (const l of lrc.split('\n')) {
     const m = l.match(re);
     if (m && m[4].trim()) res.push({ time: parseInt(m[1],10)*60 + parseInt(m[2],10) + parseInt(m[3].padEnd(3,'0'),10)/1000, text: m[4].trim() });
   }
@@ -1193,8 +1192,7 @@ function updateLiveSyncedLyrics(ct) {
   const t = playQueue[queueIndex], p = document.getElementById('lyric-prev-txt'), c = document.getElementById('lyric-curr-txt'), n = document.getElementById('lyric-next-txt'), b = document.getElementById('mcb-lyric-txt');
   if (!t?.syncedLyrics?.length) {
     c.innerText = t?.lyrics ? '♪ 일반 가사 보유 (터치해 보기)' : '♪ 싱크 가사 없음'; p.innerText = ''; n.innerText = '';
-    if (b && t) b.innerText = t.lyrics ? `♪ ${t.lyrics.split('
-')[0]}` : '♪ 가사 없음'; return;
+    if (b && t) b.innerText = t.lyrics ? `♪ ${t.lyrics.split('\n')[0]}` : '♪ 가사 없음'; return;
   }
   const lines = t.syncedLyrics; let idx = -1;
   for (let i = 0; i < lines.length; i++) { if (ct >= lines[i].time) idx = i; else break; }
@@ -1442,8 +1440,7 @@ async function requestAiDjPlaylist(preset = null) {
   if (!settings.apiKey) return alert('API 키를 입력해 주세요.');
   const btn = document.getElementById('ai-dj-btn'), box = document.getElementById('ai-dj-comment-box');
   btn.disabled = true; box.innerText = '*가사 데이터베이스 연산 중...*';
-  const cat = getAllUniqueTracks().map(t => `ID:${t.id}|제목:${t.title}|가수:${t.artist}|무드:${t.mood}`).join('
-');
+  const cat = getAllUniqueTracks().map(t => `ID:${t.id}|제목:${t.title}|가수:${t.artist}|무드:${t.mood}`).join('\n');
   const prompt = `당신은 페어리입니다. 요청:"${q}"
 [목록]
 ${cat}
@@ -1644,19 +1641,14 @@ async function sendMessage() {
 
   let sysPrompt = '';
   if (currentRoom === 'free') {
-    const tagLines = freeChatSettings.videoMap.map(m => `- [감정:${m.tag}] : ${m.desc || m.tag + ' 상황'}`).join('
-');
+    const tagLines = freeChatSettings.videoMap.map(m => `- [감정:${m.tag}] : ${m.desc || m.tag + ' 상황'}`).join('\n');
     sysPrompt = `${freeChatSettings.prompt || DEFAULT_FREE_PROMPT}
 
 [★ 사용 가능한 커스텀 감정 태그 - 반드시 아래 중 1개를 문장 맨 앞에 출력]
 ${tagLines}`;
   } else {
     const now = new Date(), days = ['일','월','화','수','목','금','토'];
-    const schedStr = schedules.length ? '
-[등록된 의뢰 목록]:
-' + schedules.map(s => `- [${s.category}] ${s.date} ${s.time} | ${s.title} | 반복:${s.repeat||'none'} | 상태:${isTaskDoneOnDate(s, getTodayDateStr())?'완료':'미완료'}`).join('
-') : '
-[등록된 의뢰 없음]';
+    const schedStr = schedules.length ? '\n[등록된 의뢰 목록]:\n' + schedules.map(s => `- [${s.category}] ${s.date} ${s.time} | ${s.title} | 반복:${s.repeat||'none'} | 상태:${isTaskDoneOnDate(s, getTodayDateStr())?'완료':'미완료'}`).join('\n') : '\n[등록된 의뢰 없음]';
     sysPrompt = `${settings.prompt || DEFAULT_PROMPT}
 
 [현재 시각: ${getTodayDateStr()} (${days[now.getDay()]}) ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}]${schedStr}
@@ -1673,9 +1665,7 @@ ${tagLines}`;
 [현재 재생 트랙]
 곡명:${ct.title} | 가수:${ct.artist||'미상'}
 가사:
-${(ct.lyrics||'가사 없음').slice(0,2200)}` : '
-
-[현재 재생 트랙 없음]';
+${(ct.lyrics||'가사 없음').slice(0,2200)}` : '\n\n[현재 재생 트랙 없음]';
     }
   }
 
