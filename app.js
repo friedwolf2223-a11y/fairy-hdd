@@ -308,32 +308,67 @@ function syncAllNativeNotifications(showToast = false) { NativeAlarmEngine.syncS
 function testNativeNotification() { NativeAlarmEngine.sendTest(); }
 
 /* ============================================================
-   2-B. 기본 내장 TTS 엔진 (음높이 · 속도 · 한국어 성우 · BGM 덕킹)
+   2-B. 3중 하이브리드 한국어 TTS 엔진
+   1순위: Capacitor 네이티브 Android TTS (@capacitor-community/text-to-speech)
+   2순위: 브라우저 Web Speech API (speechSynthesis)
+   3순위: WebView/구버전 APK 즉시 호환 오디오 스트림 TTS (재빌드 전에도 즉시 작동)
 ============================================================ */
 const FairyTtsEngine = {
   isSpeaking: false,
   queue: [],
   processing: false,
+  currentAudio: null,
+  nativeVoices: [],
 
-  initVoices() {
-    if (!('speechSynthesis' in window)) return;
-    const populate = () => {
-      const sel = document.getElementById('setting-tts-voice');
-      if (!sel) return;
-      const voices = window.speechSynthesis.getVoices() || [];
-      const koVoices = voices.filter(v => v.lang && v.lang.toLowerCase().includes('ko'));
-      const currentVal = settings.ttsVoiceURI || '';
-      sel.innerHTML = '<option value="">기기 기본 한국어 성우 (자동)</option>';
-      koVoices.forEach(v => {
-        const opt = document.createElement('option');
-        opt.value = v.voiceURI;
-        opt.textContent = `${v.name} (${v.lang})`;
-        if (v.voiceURI === currentVal) opt.selected = true;
-        sel.appendChild(opt);
-      });
-    };
-    populate();
-    window.speechSynthesis.onvoiceschanged = populate;
+  getNativePlugin() {
+    return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TextToSpeech)
+      ? window.Capacitor.Plugins.TextToSpeech
+      : null;
+  },
+
+  async initVoices() {
+    const sel = document.getElementById('setting-tts-voice');
+    if (!sel) return;
+    const currentVal = settings.ttsVoiceURI || '';
+    const nativePlugin = this.getNativePlugin();
+
+    if (nativePlugin) {
+      try {
+        const res = await nativePlugin.getSupportedVoices();
+        const voices = res?.voices || [];
+        this.nativeVoices = voices;
+        sel.innerHTML = '<option value="">안드로이드 기본 한국어 성우 (자동)</option>';
+        voices.forEach((v, idx) => {
+          if (v.lang && v.lang.toLowerCase().includes('ko')) {
+            const opt = document.createElement('option');
+            opt.value = `native:${idx}`;
+            opt.textContent = `${v.name || '한국어 성우'} (${v.lang})`;
+            if (opt.value === currentVal) opt.selected = true;
+            sel.appendChild(opt);
+          }
+        });
+        return;
+      } catch (e) {}
+    }
+
+    if ('speechSynthesis' in window) {
+      const populate = () => {
+        const voices = window.speechSynthesis.getVoices() || [];
+        const koVoices = voices.filter(v => v.lang && v.lang.toLowerCase().includes('ko'));
+        sel.innerHTML = '<option value="">기본 한국어 성우 (자동)</option>';
+        koVoices.forEach(v => {
+          const opt = document.createElement('option');
+          opt.value = v.voiceURI;
+          opt.textContent = `${v.name} (${v.lang})`;
+          if (v.voiceURI === currentVal) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      };
+      populate();
+      window.speechSynthesis.onvoiceschanged = populate;
+    } else {
+      sel.innerHTML = '<option value="">페어리 기본 한국어 음성 (자동 스트림)</option>';
+    }
   },
 
   updateHeaderBadge() {
@@ -356,6 +391,14 @@ const FairyTtsEngine = {
   stopAll() {
     this.queue = [];
     this.processing = false;
+    const nativePlugin = this.getNativePlugin();
+    if (nativePlugin) {
+      try { nativePlugin.stop().catch(() => {}); } catch (e) {}
+    }
+    if (this.currentAudio) {
+      try { this.currentAudio.pause(); this.currentAudio.src = ''; } catch (e) {}
+      this.currentAudio = null;
+    }
     if ('speechSynthesis' in window) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
@@ -402,34 +445,115 @@ const FairyTtsEngine = {
     this.processing = false;
   },
 
-  speakLine(text, customPitch = null, customRate = null, customVoiceURI = null) {
-    return new Promise((resolve) => {
-      if (!('speechSynthesis' in window)) return resolve();
-      try {
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = 'ko-KR';
-        utter.pitch = customPitch !== null ? customPitch : (Number(settings.ttsPitch) || 1.08);
-        utter.rate = customRate !== null ? customRate : (Number(settings.ttsRate) || 1.03);
-
-        const voices = window.speechSynthesis.getVoices() || [];
-        const targetURI = customVoiceURI !== null ? customVoiceURI : (settings.ttsVoiceURI || '');
-        let chosen = targetURI ? voices.find(v => v.voiceURI === targetURI) : null;
-        if (!chosen) {
-          chosen = voices.find(v => v.lang.toLowerCase().includes('ko') && (v.name.includes('Female') || v.name.includes('여성') || v.name.includes('Heami') || v.name.includes('Google')))
-            || voices.find(v => v.lang.toLowerCase().includes('ko'));
+  splitTextChunks(text, maxLen = 140) {
+    const rawParts = text.split(/(?<=[.!?。！？])\s+/);
+    const chunks = [];
+    for (const part of rawParts) {
+      const s = part.trim();
+      if (!s) continue;
+      if (s.length <= maxLen) {
+        chunks.push(s);
+      } else {
+        let cur = '';
+        for (const word of s.split(' ')) {
+          if ((cur + ' ' + word).trim().length > maxLen) {
+            if (cur) chunks.push(cur.trim());
+            cur = word;
+          } else {
+            cur = (cur + ' ' + word).trim();
+          }
         }
-        if (chosen) utter.voice = chosen;
-
-        // 안전 타임아웃 (일부 모바일 WebView에서 onend가 누락될 경우 대비)
-        const safetyMs = Math.max(4000, text.length * 240);
-        const timer = setTimeout(() => resolve(), safetyMs);
-        utter.onend = () => { clearTimeout(timer); resolve(); };
-        utter.onerror = () => { clearTimeout(timer); resolve(); };
-        window.speechSynthesis.speak(utter);
-      } catch (e) {
-        resolve();
+        if (cur) chunks.push(cur.trim());
       }
-    });
+    }
+    return chunks.length ? chunks : [text.slice(0, maxLen)];
+  },
+
+  async speakViaAudioStream(text, rate) {
+    const chunks = this.splitTextChunks(text, 140);
+    for (const chunk of chunks) {
+      const urls = [
+        `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=ko&q=${encodeURIComponent(chunk)}`,
+        `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ko&q=${encodeURIComponent(chunk)}`
+      ];
+      let played = false;
+      for (const u of urls) {
+        if (played) break;
+        played = await new Promise((resolve) => {
+          const snd = new Audio(u);
+          this.currentAudio = snd;
+          snd.playbackRate = Math.min(1.6, Math.max(0.6, rate));
+          const timer = setTimeout(() => {
+            this.currentAudio = null;
+            resolve(true);
+          }, Math.max(4500, chunk.length * 240));
+          snd.onended = () => { clearTimeout(timer); this.currentAudio = null; resolve(true); };
+          snd.onerror = () => { clearTimeout(timer); this.currentAudio = null; resolve(false); };
+          snd.play().catch(() => { clearTimeout(timer); this.currentAudio = null; resolve(false); });
+        });
+      }
+    }
+  },
+
+  async speakLine(text, customPitch = null, customRate = null, customVoiceURI = null) {
+    const pitch = customPitch !== null ? customPitch : (Number(settings.ttsPitch) || 1.08);
+    const rate = customRate !== null ? customRate : (Number(settings.ttsRate) || 1.03);
+    const targetURI = customVoiceURI !== null ? customVoiceURI : (settings.ttsVoiceURI || '');
+
+    // 1순위: Capacitor 네이티브 Android TTS 플러그인
+    const nativePlugin = this.getNativePlugin();
+    if (nativePlugin) {
+      try {
+        const opts = {
+          text,
+          lang: 'ko-KR',
+          rate,
+          pitch,
+          volume: 1.0,
+          queueStrategy: 1
+        };
+        if (targetURI && targetURI.startsWith('native:')) {
+          const vIdx = parseInt(targetURI.split(':')[1], 10);
+          if (!isNaN(vIdx)) opts.voice = vIdx;
+        }
+        await nativePlugin.speak(opts);
+        return;
+      } catch (e) {
+        console.warn('Native TTS fallback:', e);
+      }
+    }
+
+    // 2순위: 브라우저 Web Speech API (speechSynthesis)
+    if ('speechSynthesis' in window) {
+      await new Promise((resolve) => {
+        try {
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.lang = 'ko-KR';
+          utter.pitch = pitch;
+          utter.rate = rate;
+
+          const voices = window.speechSynthesis.getVoices() || [];
+          let chosen = targetURI ? voices.find(v => v.voiceURI === targetURI) : null;
+          if (!chosen) {
+            chosen = voices.find(v => v.lang.toLowerCase().includes('ko') && (v.name.includes('Female') || v.name.includes('여성') || v.name.includes('Heami') || v.name.includes('Google')))
+              || voices.find(v => v.lang.toLowerCase().includes('ko'));
+          }
+          if (chosen) utter.voice = chosen;
+
+          const safetyMs = Math.max(4000, text.length * 240);
+          const timer = setTimeout(() => resolve(), safetyMs);
+          utter.onend = () => { clearTimeout(timer); resolve(); };
+          utter.onerror = () => { clearTimeout(timer); resolve(); };
+          window.speechSynthesis.speak(utter);
+        } catch (e) {
+          resolve();
+        }
+      });
+      return;
+    }
+
+    // 3순위: Android WebView 즉시 호환 오디오 스트림 TTS
+    await this.speakViaAudioStream(text, rate);
   }
 };
 
@@ -449,15 +573,18 @@ function toggleTtsQuickMode() {
 }
 
 async function testTtsVoice() {
-  if (!('speechSynthesis' in window)) {
-    alert('이 기기에서는 기본 음성 합성을 지원하지 않습니다.');
-    return;
-  }
   const pitch = parseFloat(document.getElementById('setting-tts-pitch').value) || 1.08;
   const rate = parseFloat(document.getElementById('setting-tts-rate').value) || 1.03;
   const voiceURI = document.getElementById('setting-tts-voice').value || '';
   FairyTtsEngine.stopAll();
-  await FairyTtsEngine.speakLine('음성 합성 프로토콜 테스트입니다, 마스터. 전력 소모는 마스터의 전기세로 청구됩니다.', pitch, rate, voiceURI);
+  FairyTtsEngine.isSpeaking = true;
+  FairyTtsEngine.updateHeaderBadge();
+  try {
+    await FairyTtsEngine.speakLine('음성 합성 프로토콜 테스트입니다, 마스터. 전력 소모는 마스터의 전기세로 청구됩니다.', pitch, rate, voiceURI);
+  } finally {
+    FairyTtsEngine.isSpeaking = false;
+    FairyTtsEngine.updateHeaderBadge();
+  }
 }
 
 /* ============================================================
