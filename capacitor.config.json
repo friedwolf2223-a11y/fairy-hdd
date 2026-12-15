@@ -1,0 +1,14 @@
+{
+  "appId": "com.fairy.hdd",
+  "appName": "Fairy HDD",
+  "webDir": "www",
+  "server": {
+    "url": "https://friedwolf2223-a11y.github.io/fairy-hdd/",
+    "cleartext": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#D8FA00"
+    }
+  }
+}

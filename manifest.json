@@ -7,9 +7,9 @@
   "theme_color": "#0B0D12",
   "icons": [
     {
-      "src": "icon.png",
+      "src": "사진1.jpg",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/jpeg"
     }
   ]
 }

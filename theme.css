@@ -1,0 +1,29 @@
+/* ============================================================
+   FAIRY H.D.D. - 테마 & 디자인 변수 파일 (UI 커스텀 전용)
+   이 파일의 값만 수정하거나, 앱 내 [SYS ☰ -> UI 스튜디오]에서
+   실시간으로 색깔·글자크기·투명도를 변경할 수 있습니다.
+============================================================ */
+
+:root {
+  /* 핵심 포인트 컬러 */
+  --lime: #D8FA00;
+  --cyan: #00F0FF;
+  --pink: #FF2E93;
+  --danger: #FF3B5C;
+  --dark: #0B0D12;
+
+  /* 말풍선 디자인 */
+  --ai-bubble-rgb: 14, 19, 29;
+  --bubble-opacity: 0.92;
+  --ai-bubble-text: #F2F6FA;
+  --user-bubble-bg: #D8FA00;
+  --user-bubble-text: #090B0E;
+
+  /* 크기 및 효과 */
+  --bubble-radius: 6px;
+  --avatar-radius: 6px;
+  --chat-font-size: 14.5px;
+  --panel-blur: 12px;
+  --bg-dim: 0.35;
+  --scanline-opacity: 1;
+}
