@@ -52,6 +52,7 @@
       </div>
 
       <div class="header-actions">
+        <button id="header-tts-btn" class="btn-hdd-icon btn-hdd-tts-badge" onclick="toggleTtsQuickMode()" title="기본 TTS 음성 켜기/끄기"><span id="header-tts-status">🔇 TTS</span></button>
         <button id="header-music-btn" class="btn-hdd-icon btn-hdd-music-badge" onclick="openMusicScreen()"><span id="header-music-status">♫ OFF</span></button>
         <button class="btn-hdd-icon btn-hdd-menu-trigger" onclick="openHddMenu()">SYS ☰</button>
       </div>
@@ -560,7 +561,7 @@
     </div>
   </div>
 
-  <!-- 메인 시스템 설정 모달 -->
+  <!-- 메인 시스템 설정 모달 (기본 TTS 컨트롤 통합) -->
   <div id="settings-modal" class="modal-overlay">
     <div class="modal-content">
       <h3>⚙️ H.D.D. 시스템 & 페어리 설정</h3>
@@ -573,6 +574,32 @@
       </select>
       <label>🐙 GitHub 저장소 (음원 및 H-0 영상 동기화용: 계정명/저장소명)</label>
       <input type="text" id="setting-github-repo" placeholder="friedwolf2223-a11y/fairy-hdd">
+
+      <!-- 기본 TTS 설정 섹션 -->
+      <div style="border-top:1px dashed #3B465E; padding-top:8px; display:flex; flex-direction:column; gap:7px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label style="color:var(--lime);">🗣️ 페어리 음성 출력 (기본 내장 TTS)</label>
+          <button type="button" class="mini-action-btn" onclick="testTtsVoice()" style="border-color:var(--cyan); color:var(--cyan);">🔊 목소리 테스트</button>
+        </div>
+        <select id="setting-tts-enabled">
+          <option value="off">음성 출력 끄기 (텍스트만)</option>
+          <option value="on">음성 출력 켜기 (대사 자동 읽기)</option>
+        </select>
+
+        <label style="font-size:0.72rem;">한국어 성우 선택</label>
+        <select id="setting-tts-voice">
+          <option value="">기기 기본 한국어 성우 (자동)</option>
+        </select>
+
+        <div class="ui-slider-row">
+          <div class="ui-slider-head"><span>음높이 (Pitch)</span><span id="val-tts-pitch">1.08</span></div>
+          <input type="range" id="setting-tts-pitch" min="0.6" max="1.5" step="0.02" value="1.08" oninput="document.getElementById('val-tts-pitch').innerText = Number(this.value).toFixed(2)">
+        </div>
+        <div class="ui-slider-row">
+          <div class="ui-slider-head"><span>말하기 속도 (Rate)</span><span id="val-tts-rate">1.03x</span></div>
+          <input type="range" id="setting-tts-rate" min="0.6" max="1.6" step="0.02" value="1.03" oninput="document.getElementById('val-tts-rate').innerText = Number(this.value).toFixed(2) + 'x'">
+        </div>
+      </div>
 
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <label>메인 모드 페어리 시스템 프롬프트 (기본·한심 2종)</label>

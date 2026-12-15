@@ -1,23 +1,20 @@
-# FAIRY // H.D.D. 네이티브 안드로이드 앱 패키지
+# FAIRY // H.D.D. AI 비서 앱 (완성 패키지)
 
-## 1. 폴더 구성
-- `theme.css` : 색상·글자 크기·투명도·둥글기 등 디자인 변수 전용 파일
-- `style.css` : 화면 배치 및 컴포넌트 스타일
-- `index.html` : 화면 구조(HTML)
-- `app.js` : AI 대화·프리 채팅(H-0)·오디오 데크·네이티브 로컬 알림 엔진
-- `capacitor.config.json` & `package.json` : 안드로이드 네이티브 앱(APK) 설정
-- `.github/workflows/build-apk.yml` : PC에 안드로이드 스튜디오 없이 GitHub에서 무료로 APK 자동 빌드
+## 1. 포함된 파일 구성 (총 11개)
+- `theme.css` : 색상·말풍선 투명도·글자 크기·스캔라인 등 디자인 변수 전용 파일
+- `style.css` : 전체 레이아웃 및 스타일
+- `index.html` : 메인 UI 및 설정 모달 구조
+- `app.js` : Gemini 대화, 기본 내장 TTS(음높이·속도·성우 조절), 네이티브 정각 알림, UI 스튜디오, 프리 채팅(H-0), 오디오 데크 통합 로직
+- `manifest.json` / `sw.js` : PWA 오프라인 및 앱 메타데이터
+- `package.json` / `capacitor.config.json` : 안드로이드 APK 빌드 설정 (GitHub Pages 실시간 연동)
+- `scripts/prepare-www.js` / `scripts/patch-android.js` : 빌드 및 안드로이드 정각 알림 권한 자동 주입 스크립트
+- `.github/workflows/build-apk.yml` : GitHub Actions 무료 클라우드 APK 자동 빌드 설정
 
-## 2. GitHub 업로드 및 APK 발급 방법
-1. 이 압축 파일의 모든 내용물을 `friedwolf2223-a11y/fairy-hdd` 저장소 최상위(Root)에 업로드합니다.
-   - 주의: `.github/workflows/build-apk.yml` 파일도 함께 올라가야 합니다. (GitHub 웹에서 폴더째 드래그하거나 `Add file -> Create new file`로 경로에 `.github/workflows/build-apk.yml`을 직접 입력해 만들 수 있습니다.)
-2. 저장소 상단 **Actions** 탭 → 왼쪽 **Build Android APK** 클릭 → 우측 **Run workflow** 실행.
-3. 약 3~5분 후 빌드가 초록색 체크(✓)로 완료되면 해당 빌드 페이지 하단 **Artifacts**에서 `fairy-hdd-apk`를 다운로드해 압축을 풀고 `app-debug.apk`를 스마트폰에 설치합니다.
+## 2. GitHub 업로드 방법
+1. 압축 해제 후 안의 파일들을 `friedwolf2223-a11y/fairy-hdd` 저장소 최상위(Root)에 덮어쓰기 업로드합니다.
+   - 주의: `.github` 폴더는 숨김 폴더이므로 웹 업로드 시 누락될 수 있습니다. 이미 `.github/workflows/build-apk.yml`이 저장소에 있다면 다시 올리지 않아도 되며, 없다면 `Add file -> Create new file`로 생성해 주세요.
+2. 기존에 올린 `기본.mp4`, `한심.mp4`, `사진1.jpg`, `music/` 폴더, `H-0/` 폴더는 삭제하지 말고 그대로 두세요.
 
-## 3. UI 편집 방법 (APK 재설치 불필요)
-- **방법 A (스마트폰에서 실시간 편집):** 앱 내 `SYS ☰` → **`UI 스튜디오`**에서 색상·투명도·글자 크기·프로필 사진을 실시간으로 조절 후 저장.
-- **방법 B (코드로 영구 반영):** GitHub에서 `theme.css` 파일만 수정 후 커밋하면, 이미 설치된 APK가 자동으로 최신 디자인을 불러옵니다.
-
-## 4. 자체 로컬 알림 확인
-- APK 설치 후 `SYS ☰` → `의뢰·알림` → 우측 상단 **`🔔 3초 알림 테스트`**를 누르고 앱을 닫아보세요.
-- 최초 1회 안드로이드 알림 권한 및 '알람 및 리마인더' 허용을 켜주면 앱이 꺼져 있어도 정각에 울립니다.
+## 3. 기본 내장 TTS 사용법
+- 메인 화면 우측 상단의 **`🔇 TTS`** 버튼을 터치하면 즉시 음성 출력이 켜집니다 (`🔊 TTS`).
+- **`SYS ☰` → `시스템 설정`**에서 한국어 성우 선택, **음높이(Pitch)**, **말하기 속도(Rate)** 조절 및 **`🔊 목소리 테스트`**가 가능합니다.

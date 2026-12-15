@@ -1,6 +1,7 @@
 /* ============================================================
    FAIRY H.D.D. - 메인 애플리케이션 로직 (app.js)
    - Capacitor 네이티브 로컬 알림 (구글 스크립트 불필요)
+   - 기본 내장 TTS 엔진 (음높이 · 속도 · 한국어 성우 · BGM 자동 덕킹)
    - 실시간 UI 스튜디오 엔진
    - 메인 2종 감정 태그(기본.mp4 / 한심.mp4) + 프리 채팅 H-0 커스텀
    - Random Play 오디오 데크 (EQ · 크로스페이드 · 수면타이머 · 스마트모음집)
@@ -246,7 +247,6 @@ const NativeAlarmEngine = {
             schedule: { on: { hour, minute }, repeats: true, allowWhileIdle: true }
           });
         } else if (item.repeat === 'weekdays') {
-          // Capacitor weekday: 1=일, 2=월, 3=화, 4=수, 5=목, 6=금, 7=토
           for (let wd = 2; wd <= 6; wd++) {
             notifications.push({
               ...basePayload,
@@ -308,6 +308,159 @@ function syncAllNativeNotifications(showToast = false) { NativeAlarmEngine.syncS
 function testNativeNotification() { NativeAlarmEngine.sendTest(); }
 
 /* ============================================================
+   2-B. 기본 내장 TTS 엔진 (음높이 · 속도 · 한국어 성우 · BGM 덕킹)
+============================================================ */
+const FairyTtsEngine = {
+  isSpeaking: false,
+  queue: [],
+  processing: false,
+
+  initVoices() {
+    if (!('speechSynthesis' in window)) return;
+    const populate = () => {
+      const sel = document.getElementById('setting-tts-voice');
+      if (!sel) return;
+      const voices = window.speechSynthesis.getVoices() || [];
+      const koVoices = voices.filter(v => v.lang && v.lang.toLowerCase().includes('ko'));
+      const currentVal = settings.ttsVoiceURI || '';
+      sel.innerHTML = '<option value="">기기 기본 한국어 성우 (자동)</option>';
+      koVoices.forEach(v => {
+        const opt = document.createElement('option');
+        opt.value = v.voiceURI;
+        opt.textContent = `${v.name} (${v.lang})`;
+        if (v.voiceURI === currentVal) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    };
+    populate();
+    window.speechSynthesis.onvoiceschanged = populate;
+  },
+
+  updateHeaderBadge() {
+    const btn = document.getElementById('header-tts-btn');
+    const txt = document.getElementById('header-tts-status');
+    if (!btn || !txt) return;
+    const isOn = settings.ttsEnabled === true;
+    btn.classList.toggle('active', isOn);
+    btn.classList.toggle('speaking', this.isSpeaking);
+    if (!isOn) txt.innerText = '🔇 TTS';
+    else if (this.isSpeaking) txt.innerText = '🗣️ 발화중';
+    else txt.innerText = '🔊 TTS';
+  },
+
+  setBgmDucking(duck) {
+    if (!audio || audio.paused) return;
+    audio.volume = duck ? 0.2 : 1.0;
+  },
+
+  stopAll() {
+    this.queue = [];
+    this.processing = false;
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+    this.isSpeaking = false;
+    this.setBgmDucking(false);
+    this.updateHeaderBadge();
+  },
+
+  cleanTextForSpeech(raw) {
+    return (raw || '')
+      .replace(/\[감정:[^\]]+\]/g, '')
+      .replace(/\[ACTION:[^\]]+\]/g, '')
+      .replace(/\*[^*]+\*/g, '')
+      .replace(/「[^」]+」/g, '')
+      .replace(/["“”]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  },
+
+  enqueueDialogue(text) {
+    if (!settings.ttsEnabled) return;
+    const cleaned = this.cleanTextForSpeech(text);
+    if (!cleaned) return;
+    this.queue.push(cleaned);
+    if (!this.processing) this.processQueue();
+  },
+
+  async processQueue() {
+    if (this.processing) return;
+    this.processing = true;
+    while (this.queue.length > 0) {
+      if (!settings.ttsEnabled) { this.queue = []; break; }
+      const line = this.queue.shift();
+      this.isSpeaking = true;
+      this.setBgmDucking(true);
+      this.updateHeaderBadge();
+      try {
+        await this.speakLine(line);
+      } catch (e) {}
+    }
+    this.isSpeaking = false;
+    this.setBgmDucking(false);
+    this.updateHeaderBadge();
+    this.processing = false;
+  },
+
+  speakLine(text, customPitch = null, customRate = null, customVoiceURI = null) {
+    return new Promise((resolve) => {
+      if (!('speechSynthesis' in window)) return resolve();
+      try {
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'ko-KR';
+        utter.pitch = customPitch !== null ? customPitch : (Number(settings.ttsPitch) || 1.08);
+        utter.rate = customRate !== null ? customRate : (Number(settings.ttsRate) || 1.03);
+
+        const voices = window.speechSynthesis.getVoices() || [];
+        const targetURI = customVoiceURI !== null ? customVoiceURI : (settings.ttsVoiceURI || '');
+        let chosen = targetURI ? voices.find(v => v.voiceURI === targetURI) : null;
+        if (!chosen) {
+          chosen = voices.find(v => v.lang.toLowerCase().includes('ko') && (v.name.includes('Female') || v.name.includes('여성') || v.name.includes('Heami') || v.name.includes('Google')))
+            || voices.find(v => v.lang.toLowerCase().includes('ko'));
+        }
+        if (chosen) utter.voice = chosen;
+
+        // 안전 타임아웃 (일부 모바일 WebView에서 onend가 누락될 경우 대비)
+        const safetyMs = Math.max(4000, text.length * 240);
+        const timer = setTimeout(() => resolve(), safetyMs);
+        utter.onend = () => { clearTimeout(timer); resolve(); };
+        utter.onerror = () => { clearTimeout(timer); resolve(); };
+        window.speechSynthesis.speak(utter);
+      } catch (e) {
+        resolve();
+      }
+    });
+  }
+};
+
+function toggleTtsQuickMode() {
+  if (FairyTtsEngine.isSpeaking) {
+    FairyTtsEngine.stopAll();
+    return;
+  }
+  settings.ttsEnabled = !settings.ttsEnabled;
+  localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+  FairyTtsEngine.updateHeaderBadge();
+  const txtEl = document.getElementById('header-tts-status');
+  if (txtEl) {
+    txtEl.innerText = settings.ttsEnabled ? '🔊 ON' : '🔇 OFF';
+    setTimeout(() => FairyTtsEngine.updateHeaderBadge(), 900);
+  }
+}
+
+async function testTtsVoice() {
+  if (!('speechSynthesis' in window)) {
+    alert('이 기기에서는 기본 음성 합성을 지원하지 않습니다.');
+    return;
+  }
+  const pitch = parseFloat(document.getElementById('setting-tts-pitch').value) || 1.08;
+  const rate = parseFloat(document.getElementById('setting-tts-rate').value) || 1.03;
+  const voiceURI = document.getElementById('setting-tts-voice').value || '';
+  FairyTtsEngine.stopAll();
+  await FairyTtsEngine.speakLine('음성 합성 프로토콜 테스트입니다, 마스터. 전력 소모는 마스터의 전기세로 청구됩니다.', pitch, rate, voiceURI);
+}
+
+/* ============================================================
    3. 전역 상태 및 초기화
 ============================================================ */
 let currentRoom = 'daily', lastMainRoom = 'daily';
@@ -325,7 +478,11 @@ let currentMoodFilter = '전체', coverPickerTarget = null, trackCountedInCurren
 
 let settings = {
   name: '페어리', apiKey: '', model: 'gemini-3.5-flash-lite',
-  githubRepo: 'friedwolf2223-a11y/fairy-hdd', prompt: DEFAULT_PROMPT
+  githubRepo: 'friedwolf2223-a11y/fairy-hdd', prompt: DEFAULT_PROMPT,
+  ttsEnabled: false,
+  ttsVoiceURI: '',
+  ttsPitch: 1.08,
+  ttsRate: 1.03
 };
 let freeChatSettings = {
   prompt: DEFAULT_FREE_PROMPT,
@@ -338,6 +495,7 @@ let activeLayer = 1, currentVideoSrc = '기본.mp4';
 
 window.onload = async function() {
   loadSettings();
+  FairyTtsEngine.initVoices();
   loadUiTheme();
   loadFreeSettings();
   initScheduleDateDefault();
@@ -827,7 +985,8 @@ async function fetchLrclibLyrics(artist, title) {
 }
 function parseLrcLines(lrc) {
   const res = [], re = /\[(\d{2}):(\d{2})\.(\d{2,3})\](.*)/;
-  for (const l of lrc.split('\n')) {
+  for (const l of lrc.split('
+')) {
     const m = l.match(re);
     if (m && m[4].trim()) res.push({ time: parseInt(m[1],10)*60 + parseInt(m[2],10) + parseInt(m[3].padEnd(3,'0'),10)/1000, text: m[4].trim() });
   }
@@ -981,7 +1140,7 @@ async function initMusicSystem() {
     if (!isSeeking && audio.duration) {
       const rem = audio.duration - audio.currentTime;
       if (isCrossfade && rem <= 3.0 && rem > 0.15 && audio.duration > 10 && repeatMode !== 'one') { isCrossfadingOut = true; audio.volume = Math.max(0.15, rem / 3.0); }
-      else if (!isCrossfadingOut && audio.volume < 1) audio.volume = 1;
+      else if (!isCrossfadingOut && !FairyTtsEngine.isSpeaking && audio.volume < 1) audio.volume = 1;
       if (!document.hidden) {
         document.getElementById('seek-bar').value = (audio.currentTime / audio.duration) * 100;
         document.getElementById('current-time-txt').innerText = formatTime(audio.currentTime);
@@ -1010,7 +1169,7 @@ async function initMusicSystem() {
     }
   });
   audio.addEventListener('ended', async () => {
-    isCrossfadingOut = false; audio.volume = 1;
+    isCrossfadingOut = false; audio.volume = FairyTtsEngine.isSpeaking ? 0.2 : 1.0;
     if (statsDirty) { statsDirty = false; saveCollectionsToStorage(); }
     if (sleepAfterCurrentTrack) { sleepAfterCurrentTrack = false; document.getElementById('sleep-timer-select').value = '0'; userWantsPlaying = false; updatePlayStateUI(false); return; }
     if (repeatMode === 'one') { audio.currentTime = 0; trackCountedInCurrentPlay = false; audio.play().catch(() => {}); }
@@ -1034,7 +1193,8 @@ function updateLiveSyncedLyrics(ct) {
   const t = playQueue[queueIndex], p = document.getElementById('lyric-prev-txt'), c = document.getElementById('lyric-curr-txt'), n = document.getElementById('lyric-next-txt'), b = document.getElementById('mcb-lyric-txt');
   if (!t?.syncedLyrics?.length) {
     c.innerText = t?.lyrics ? '♪ 일반 가사 보유 (터치해 보기)' : '♪ 싱크 가사 없음'; p.innerText = ''; n.innerText = '';
-    if (b && t) b.innerText = t.lyrics ? `♪ ${t.lyrics.split('\n')[0]}` : '♪ 가사 없음'; return;
+    if (b && t) b.innerText = t.lyrics ? `♪ ${t.lyrics.split('
+')[0]}` : '♪ 가사 없음'; return;
   }
   const lines = t.syncedLyrics; let idx = -1;
   for (let i = 0; i < lines.length; i++) { if (ct >= lines[i].time) idx = i; else break; }
@@ -1059,7 +1219,8 @@ function updateFloatingMiniPlayer() {
 }
 
 async function loadCurrentQueueTrack(autoPlay = false) {
-  trackCountedInCurrentPlay = false; prefetchedCurrentTrack = false; isCrossfadingOut = false; if (audio) audio.volume = 1;
+  trackCountedInCurrentPlay = false; prefetchedCurrentTrack = false; isCrossfadingOut = false;
+  if (audio) audio.volume = FairyTtsEngine.isSpeaking ? 0.2 : 1.0;
   if (!playQueue.length) { updateFloatingMiniPlayer(); return; }
   if (queueIndex >= playQueue.length) queueIndex = 0;
   const t = getSyncedTrackById(playQueue[queueIndex].id) || playQueue[queueIndex];
@@ -1281,8 +1442,12 @@ async function requestAiDjPlaylist(preset = null) {
   if (!settings.apiKey) return alert('API 키를 입력해 주세요.');
   const btn = document.getElementById('ai-dj-btn'), box = document.getElementById('ai-dj-comment-box');
   btn.disabled = true; box.innerText = '*가사 데이터베이스 연산 중...*';
-  const cat = getAllUniqueTracks().map(t => `ID:${t.id}|제목:${t.title}|가수:${t.artist}|무드:${t.mood}`).join('\n');
-  const prompt = `당신은 페어리입니다. 요청:"${q}"\n[목록]\n${cat}\n어울리는 곡 3~5개 ID와 코멘트를 순수 JSON으로만 응답:{"comment":"마스터, ...","trackIds":[1,2]}`;
+  const cat = getAllUniqueTracks().map(t => `ID:${t.id}|제목:${t.title}|가수:${t.artist}|무드:${t.mood}`).join('
+');
+  const prompt = `당신은 페어리입니다. 요청:"${q}"
+[목록]
+${cat}
+어울리는 곡 3~5개 ID와 코멘트를 순수 JSON으로만 응답:{"comment":"마스터, ...","trackIds":[1,2]}`;
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${settings.model}:generateContent?key=${settings.apiKey}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7 } })
@@ -1453,6 +1618,7 @@ async function playAiMessageSequence(fullText, actionLogs = []) {
       await new Promise(r => setTimeout(r, 150));
     } else {
       const b = document.createElement('div'); b.className = `hdd-bubble ai-bubble ${currentRoom==='free'?'free-bubble':''}`; b.innerHTML = `<span class="bubble-inner-text">${it.text}</span>`; g.appendChild(b);
+      FairyTtsEngine.enqueueDialogue(it.text);
       box.scrollTop = box.scrollHeight; await new Promise(r => setTimeout(r, Math.min(550, 300 + it.text.length * 7)));
     }
   }
@@ -1478,15 +1644,38 @@ async function sendMessage() {
 
   let sysPrompt = '';
   if (currentRoom === 'free') {
-    const tagLines = freeChatSettings.videoMap.map(m => `- [감정:${m.tag}] : ${m.desc || m.tag + ' 상황'}`).join('\n');
-    sysPrompt = `${freeChatSettings.prompt || DEFAULT_FREE_PROMPT}\n\n[★ 사용 가능한 커스텀 감정 태그 - 반드시 아래 중 1개를 문장 맨 앞에 출력]\n${tagLines}`;
+    const tagLines = freeChatSettings.videoMap.map(m => `- [감정:${m.tag}] : ${m.desc || m.tag + ' 상황'}`).join('
+');
+    sysPrompt = `${freeChatSettings.prompt || DEFAULT_FREE_PROMPT}
+
+[★ 사용 가능한 커스텀 감정 태그 - 반드시 아래 중 1개를 문장 맨 앞에 출력]
+${tagLines}`;
   } else {
     const now = new Date(), days = ['일','월','화','수','목','금','토'];
-    const schedStr = schedules.length ? '\n[등록된 의뢰 목록]:\n' + schedules.map(s => `- [${s.category}] ${s.date} ${s.time} | ${s.title} | 반복:${s.repeat||'none'} | 상태:${isTaskDoneOnDate(s, getTodayDateStr())?'완료':'미완료'}`).join('\n') : '\n[등록된 의뢰 없음]';
-    sysPrompt = `${settings.prompt || DEFAULT_PROMPT}\n\n[현재 시각: ${getTodayDateStr()} (${days[now.getDay()]}) ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}]${schedStr}\n[자동 일정 제어 프로토콜]\n일정 추가/완료/삭제 요청 시 답변 맨 끝에 태그 출력:\n- 추가: [ACTION:ADD|YYYY-MM-DD|HH:MM|공부/운동/의뢰/건강/일상|제목|none/daily/weekdays/weekly]\n- 완료: [ACTION:DONE|핵심단어]\n- 삭제: [ACTION:DELETE|핵심단어]\n[메인 감정 태그 제한: 반드시 [감정:기본] 또는 [감정:한심] 중 하나만 문장 맨 앞에 출력]`;
+    const schedStr = schedules.length ? '
+[등록된 의뢰 목록]:
+' + schedules.map(s => `- [${s.category}] ${s.date} ${s.time} | ${s.title} | 반복:${s.repeat||'none'} | 상태:${isTaskDoneOnDate(s, getTodayDateStr())?'완료':'미완료'}`).join('
+') : '
+[등록된 의뢰 없음]';
+    sysPrompt = `${settings.prompt || DEFAULT_PROMPT}
+
+[현재 시각: ${getTodayDateStr()} (${days[now.getDay()]}) ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}]${schedStr}
+[자동 일정 제어 프로토콜]
+일정 추가/완료/삭제 요청 시 답변 맨 끝에 태그 출력:
+- 추가: [ACTION:ADD|YYYY-MM-DD|HH:MM|공부/운동/의뢰/건강/일상|제목|none/daily/weekdays/weekly]
+- 완료: [ACTION:DONE|핵심단어]
+- 삭제: [ACTION:DELETE|핵심단어]
+[메인 감정 태그 제한: 반드시 [감정:기본] 또는 [감정:한심] 중 하나만 문장 맨 앞에 출력]`;
     if (currentRoom === 'music') {
       const ct = playQueue[queueIndex];
-      sysPrompt += ct ? `\n\n[현재 재생 트랙]\n곡명:${ct.title} | 가수:${ct.artist||'미상'}\n가사:\n${(ct.lyrics||'가사 없음').slice(0,2200)}` : '\n\n[현재 재생 트랙 없음]';
+      sysPrompt += ct ? `
+
+[현재 재생 트랙]
+곡명:${ct.title} | 가수:${ct.artist||'미상'}
+가사:
+${(ct.lyrics||'가사 없음').slice(0,2200)}` : '
+
+[현재 재생 트랙 없음]';
     }
   }
 
@@ -1627,7 +1816,7 @@ function applyFullscreenPrompt() { document.getElementById('setting-prompt').val
 function resetPromptToDefaultInEditor() { if (confirm('메인 프롬프트를 기본값으로 되돌리시겠습니까?')) document.getElementById('fullscreen-prompt-textarea').value = DEFAULT_PROMPT; }
 
 function exportData() {
-  const payload = { version: 50, settings, uiTheme, freeChatSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
+  const payload = { version: 52, settings, uiTheme, freeChatSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
   try {
     const b64 = btoa(encodeURIComponent(JSON.stringify(payload)).replace(/%([0-9A-F]{2})/g, (m, p1) => String.fromCharCode('0x'+p1)));
     navigator.clipboard.writeText(b64).then(() => alert('✅ 전체 백업 코드가 복사되었습니다.')).catch(() => prompt('백업 코드:', b64));
@@ -1663,8 +1852,17 @@ function loadSettings() {
   document.getElementById('setting-model').value = settings.model || 'gemini-3.5-flash-lite';
   document.getElementById('setting-github-repo').value = settings.githubRepo || 'friedwolf2223-a11y/fairy-hdd';
   document.getElementById('setting-prompt').value = settings.prompt || DEFAULT_PROMPT;
+  document.getElementById('setting-tts-enabled').value = settings.ttsEnabled ? 'on' : 'off';
+  document.getElementById('setting-tts-pitch').value = settings.ttsPitch ?? 1.08;
+  document.getElementById('val-tts-pitch').innerText = Number(settings.ttsPitch ?? 1.08).toFixed(2);
+  document.getElementById('setting-tts-rate').value = settings.ttsRate ?? 1.03;
+  document.getElementById('val-tts-rate').innerText = Number(settings.ttsRate ?? 1.03).toFixed(2) + 'x';
+  FairyTtsEngine.updateHeaderBadge();
 }
-function openSettings() { document.getElementById('settings-modal').style.display = 'flex'; }
+function openSettings() {
+  FairyTtsEngine.initVoices();
+  document.getElementById('settings-modal').style.display = 'flex';
+}
 function closeSettings() { document.getElementById('settings-modal').style.display = 'none'; }
 function saveSettings() {
   settings.name = document.getElementById('setting-char-name').value.trim() || '페어리';
@@ -1672,7 +1870,12 @@ function saveSettings() {
   settings.model = document.getElementById('setting-model').value;
   settings.githubRepo = document.getElementById('setting-github-repo').value.trim() || 'friedwolf2223-a11y/fairy-hdd';
   settings.prompt = document.getElementById('setting-prompt').value.trim() || DEFAULT_PROMPT;
+  settings.ttsEnabled = document.getElementById('setting-tts-enabled').value === 'on';
+  settings.ttsVoiceURI = document.getElementById('setting-tts-voice').value || '';
+  settings.ttsPitch = parseFloat(document.getElementById('setting-tts-pitch').value) || 1.08;
+  settings.ttsRate = parseFloat(document.getElementById('setting-tts-rate').value) || 1.03;
   localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+  FairyTtsEngine.updateHeaderBadge();
   closeSettings(); renderChatRoom(); alert('설정이 저장되었습니다.');
 }
 

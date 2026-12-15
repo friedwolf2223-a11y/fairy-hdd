@@ -70,6 +70,12 @@ header.free-mode-header { border-bottom-color: var(--pink); }
   font-size: 0.72rem; font-weight: 800; padding: 4px 7px; cursor: pointer; white-space: nowrap;
   display: flex; align-items: center; gap: 3px;
 }
+.btn-hdd-tts-badge { color: #94A3B8; border-color: #475569; }
+.btn-hdd-tts-badge.active { color: var(--lime); border-color: var(--lime); }
+.btn-hdd-tts-badge.speaking {
+  background: var(--cyan); color: #000; border-color: var(--cyan);
+  animation: pulseDot 0.9s infinite;
+}
 .btn-hdd-music-badge { color: var(--cyan); border-color: var(--cyan); }
 .btn-hdd-music-badge.playing { background: var(--lime); color: #000; border-color: var(--lime); }
 .btn-hdd-menu-trigger { background: #1C2230; color: var(--lime); border-color: var(--lime); font-family: monospace; }
@@ -325,7 +331,7 @@ body.clean-mode .bg-gradient-overlay { opacity: 0.05; }
 .btn-cancel { padding: 10px; background: #1E2533; border: 1px solid #475569; color: #E2E8F0; font-weight: 700; cursor: pointer; border-radius: 4px; }
 .btn-sync { flex: 1; padding: 8px 6px; background: #141925; border: 1px solid var(--cyan); color: var(--cyan); font-size: 0.76rem; font-weight: 800; cursor: pointer; border-radius: 4px; }
 
-/* UI 스튜디오 전용 */
+/* UI 스튜디오 & 슬라이더 카드 */
 .ui-studio-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ui-slider-row { display: flex; flex-direction: column; gap: 3px; background: #090B10; padding: 8px 10px; border: 1px solid #2A3244; border-radius: 4px; }
 .ui-slider-head { display: flex; justify-content: space-between; font-size: 0.74rem; color: #CBD5E1; font-weight: 700; }
