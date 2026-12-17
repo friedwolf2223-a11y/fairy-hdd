@@ -326,6 +326,8 @@ function testNativeNotification() { NativeAlarmEngine.sendTest(); }
 ============================================================ */
 const NativeMediaBridge = {
   listenerBound: false,
+  syncSeq: 0,
+  notifArtCache: new Map(),
   getPlugin() {
     return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.FairyMedia)
       ? window.Capacitor.Plugins.FairyMedia
@@ -355,11 +357,19 @@ const NativeMediaBridge = {
       console.warn('FairyMedia listener error:', e);
     }
   },
-  resolveArtwork(art) {
-    let u = art || '사진1.jpg';
+  async resolveArtwork(art) {
+    const u = art || '사진1.jpg';
     if (u.startsWith('data:')) {
-      if (u.length > 200000) return new URL('사진1.jpg', window.location.href).href;
-      return u;
+      // 안드로이드 Binder Intent 용량 제한(1MB) 회피: 알림 카드용 썸네일만 512px로 변환 (앱 내부/IndexedDB 원본 유지)
+      if (u.length <= 180000) return u;
+      if (this.notifArtCache.has(u)) return this.notifArtCache.get(u);
+      const resized = await resizeDataUrlForNotification(u, 512, 0.85);
+      const finalArt = (resized && resized.length <= 240000)
+        ? resized
+        : new URL('사진1.jpg', window.location.href).href;
+      if (this.notifArtCache.size > 24) this.notifArtCache.clear();
+      this.notifArtCache.set(u, finalArt);
+      return finalArt;
     }
     if (!u.startsWith('http://') && !u.startsWith('https://')) {
       try { return new URL(u, window.location.href).href; } catch (e) { return ''; }
@@ -370,20 +380,28 @@ const NativeMediaBridge = {
     const plugin = this.getPlugin();
     const t = playQueue[queueIndex];
     if (!plugin || !t || !audio) return;
+    const seq = ++this.syncSeq;
     const playing = forcePlaying !== null ? forcePlaying : !audio.paused;
     const duration = (audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) ? audio.duration : 0;
     const position = (audio.currentTime && !isNaN(audio.currentTime)) ? audio.currentTime : 0;
-    try {
-      plugin.updatePlayback({
-        title: t.title || 'Fairy Audio',
-        artist: t.artist || 'Random Play',
-        album: t.folderName || 'FAIRY H.D.D.',
-        artwork: this.resolveArtwork(t.art),
-        isPlaying: playing,
-        duration,
-        position
-      }).catch(() => {});
-    } catch (e) {}
+    const title = t.title || 'Fairy Audio';
+    const artist = t.artist || 'Random Play';
+    const album = t.folderName || 'FAIRY H.D.D.';
+    const rawArt = t.art;
+    this.resolveArtwork(rawArt).then((artwork) => {
+      if (seq !== this.syncSeq) return;
+      try {
+        plugin.updatePlayback({
+          title,
+          artist,
+          album,
+          artwork,
+          isPlaying: playing,
+          duration,
+          position
+        }).catch(() => {});
+      } catch (e) {}
+    }).catch(() => {});
   }
 };
 
@@ -1405,6 +1423,161 @@ async function testTtsVoice() {
 }
 
 /* ============================================================
+   2-C. 안드로이드 뒤로가기 레이어 내비게이션 & 종료 확인 토스트
+   - 모든 모달 / 오디오 데크 / 폴더 상세 / 홀로그램 / 프리·오디오 채널 → 터미널 순서로 복귀
+   - 터미널에서 첫 뒤로가기 → 종료 안내 토스트, 2.2초 내 한 번 더 → 앱 종료
+   - 기존 APK(WebView history/popstate) + 재빌드 APK(MainActivity OnBackPressedCallback) 이중 지원
+============================================================ */
+const FairyBackNav = {
+  exitArmedUntil: 0,
+  exitTimer: null,
+  guardActive: false,
+  initialized: false,
+
+  isVisible(id) {
+    const el = document.getElementById(id);
+    if (!el) return false;
+    return window.getComputedStyle(el).display !== 'none';
+  },
+
+  init() {
+    if (this.initialized) return;
+    this.initialized = true;
+
+    try {
+      window.history.replaceState({ fairyRoot: true }, '');
+    } catch (e) {}
+
+    window.addEventListener('popstate', () => {
+      this.guardActive = false;
+      const result = this.handleBack(false);
+      // 터미널 첫 뒤로가기(종료 대기 상태)가 아닐 때만 다시 guard를 쌓아 다음 뒤로가기를 가로챔
+      if (result === 'handled' && Date.now() > this.exitArmedUntil) {
+        this.armGuard();
+      }
+    });
+
+    // Chromium History Manipulation Intervention 회피: 실제 사용자 터치 이후 guard 생성
+    document.addEventListener('pointerdown', (e) => {
+      const target = e.target;
+      const isInteractive = target && target.closest && target.closest('button, input, select, textarea, .mcb-info, .mp-info, .hdd-app-item, .live-lyric-card, .folder-card, .track-info-col');
+      if (isInteractive && Date.now() <= this.exitArmedUntil) {
+        this.cancelExitArm(true);
+        return;
+      }
+      if (!this.guardActive && Date.now() > this.exitArmedUntil) {
+        this.armGuard();
+      }
+    }, { passive: true, capture: true });
+
+    window.__fairyHandleBackButton = (fromNative = false) => this.handleBack(fromNative);
+  },
+
+  armGuard() {
+    if (this.guardActive) return;
+    try {
+      window.history.pushState({ fairyGuard: true }, '');
+      this.guardActive = true;
+    } catch (e) {}
+  },
+
+  showExitToast() {
+    const toast = document.getElementById('exit-confirm-toast');
+    if (toast) toast.classList.add('show');
+  },
+
+  hideExitToast() {
+    const toast = document.getElementById('exit-confirm-toast');
+    if (toast) toast.classList.remove('show');
+  },
+
+  cancelExitArm(rearm = true) {
+    if (this.exitTimer) {
+      clearTimeout(this.exitTimer);
+      this.exitTimer = null;
+    }
+    this.exitArmedUntil = 0;
+    this.hideExitToast();
+    if (rearm && !this.guardActive) {
+      this.armGuard();
+    }
+  },
+
+  closeTopLayer() {
+    // 최상단 모달부터 차례로 닫기
+    if (this.isVisible('fullscreen-prompt-modal')) { closeFullscreenPromptEditor(); return true; }
+    if (this.isVisible('playlist-picker-modal')) { closePlaylistTracksPicker(); return true; }
+    if (this.isVisible('edit-track-modal')) { closeEditTrackMetaModal(); return true; }
+    if (this.isVisible('full-lyrics-modal')) { closeFullLyricsModal(); return true; }
+    if (this.isVisible('focus-modal')) { closeFocusModal(); return true; }
+    if (this.isVisible('schedule-modal')) { closeSchedule(); return true; }
+    if (this.isVisible('ui-studio-modal')) { closeUiStudio(true); return true; }
+    if (this.isVisible('free-settings-modal')) { closeFreeSettingsModal(); return true; }
+    if (this.isVisible('settings-modal')) { closeSettings(); return true; }
+    if (this.isVisible('hdd-menu-modal')) { closeHddMenu(); return true; }
+
+    // 오디오 데크: 폴더 상세 -> 목록 -> 오디오 데크 닫기
+    if (this.isVisible('music-screen')) {
+      if (isFolderDetailOpen) {
+        closeFolderDetail();
+      } else {
+        closeMusicScreen();
+      }
+      return true;
+    }
+
+    // 홀로그램 단독 감상 모드 해제
+    if (document.body.classList.contains('clean-mode')) {
+      document.body.classList.remove('clean-mode');
+      return true;
+    }
+
+    // 서브 채팅방 -> 터미널
+    if (currentRoom === 'free') {
+      exitFreeChatMode();
+      return true;
+    }
+    if (currentRoom === 'music') {
+      switchChatRoom('daily');
+      return true;
+    }
+
+    return false;
+  },
+
+  handleBack(fromNative = false) {
+    if (this.closeTopLayer()) {
+      this.cancelExitArm(false);
+      return 'handled';
+    }
+
+    const now = Date.now();
+    if (now <= this.exitArmedUntil) {
+      if (this.exitTimer) {
+        clearTimeout(this.exitTimer);
+        this.exitTimer = null;
+      }
+      this.exitArmedUntil = 0;
+      this.hideExitToast();
+      return 'exit';
+    }
+
+    this.exitArmedUntil = now + 2200;
+    this.showExitToast();
+    if (this.exitTimer) clearTimeout(this.exitTimer);
+    this.exitTimer = setTimeout(() => {
+      this.exitTimer = null;
+      this.exitArmedUntil = 0;
+      this.hideExitToast();
+      if (!fromNative && !this.guardActive) {
+        this.armGuard();
+      }
+    }, 2200);
+    return 'handled';
+  }
+};
+
+/* ============================================================
    3. 전역 상태 및 초기화
 ============================================================ */
 let currentRoom = 'daily', lastMainRoom = 'daily';
@@ -1463,6 +1636,7 @@ window.onload = async function() {
   switchChatRoom('daily');
   if (window.location.hash === '#sched') openSchedule();
 
+  FairyBackNav.init();
   startScheduleAlarmChecker();
   document.getElementById('bg-video-1').play().catch(() => {});
 };
@@ -1608,7 +1782,7 @@ function applyUiPreset(name) {
 
 function handleAvatarImageSelected(event) {
   const f = event.target.files?.[0]; if (!f) return;
-  compressImageBlobToDataUrl(f, 180, 0.78).then(url => {
+  compressImageBlobToDataUrl(f, 256, 0.84).then(url => {
     if (!url) return;
     uiTheme.avatar = url;
     applyUiThemeToDom(uiTheme);
@@ -2061,7 +2235,21 @@ async function buildTrackMetadataFromUrl(filePath) {
   };
 }
 
-function compressImageBlobToDataUrl(blob, maxSize = 180, quality = 0.7) {
+function blobToOriginalDataUrl(blob) {
+  return new Promise((resolve) => {
+    if (!blob) return resolve('');
+    try {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(blob);
+    } catch (e) {
+      resolve('');
+    }
+  });
+}
+
+function compressImageBlobToDataUrl(blob, maxSize = 256, quality = 0.84) {
   return new Promise((resolve) => {
     const u = URL.createObjectURL(blob), img = new Image();
     img.onload = () => {
@@ -2077,15 +2265,51 @@ function compressImageBlobToDataUrl(blob, maxSize = 180, quality = 0.7) {
   });
 }
 
+function resizeDataUrlForNotification(dataUrl, maxSize = 512, quality = 0.85) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const natW = img.naturalWidth || maxSize;
+        const natH = img.naturalHeight || maxSize;
+        const scale = Math.min(1, maxSize / Math.max(natW, natH));
+        const w = Math.max(1, Math.round(natW * scale));
+        const h = Math.max(1, Math.round(natH * scale));
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', quality));
+      } catch (e) { resolve(''); }
+    };
+    img.onerror = () => resolve('');
+    img.src = dataUrl;
+  });
+}
+
+function probeImageLoadable(url, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const img = new Image();
+    const timer = setTimeout(() => { if (!settled) { settled = true; resolve(false); } }, timeoutMs);
+    img.onload = () => { if (!settled) { settled = true; clearTimeout(timer); resolve(true); } };
+    img.onerror = () => { if (!settled) { settled = true; clearTimeout(timer); resolve(false); } };
+    img.src = url;
+  });
+}
+
 function readId3TagsSafe(url) {
   return new Promise((resolve) => {
     if (!window.jsmediatags) return resolve({});
-    let done = false; const tm = setTimeout(() => { if (!done) { done = true; resolve({}); } }, 4500);
+    let done = false; const tm = setTimeout(() => { if (!done) { done = true; resolve({}); } }, 6000);
     window.jsmediatags.read(url, {
       onSuccess: async (tag) => {
         if (done) return; done = true; clearTimeout(tm);
         const t = tag.tags || {}; let art = '';
-        if (t.picture?.data) { try { art = await compressImageBlobToDataUrl(new Blob([new Uint8Array(t.picture.data)], { type: t.picture.format || 'image/jpeg' })); } catch (e) {} }
+        if (t.picture?.data) {
+          try {
+            // IndexedDB 저장용: 리사이즈/재압축 없이 MP3 내장 원본 앨범 커버 화질 유지
+            art = await blobToOriginalDataUrl(new Blob([new Uint8Array(t.picture.data)], { type: t.picture.format || 'image/jpeg' }));
+          } catch (e) {}
+        }
         resolve({ title: t.title || '', artist: t.artist || '', art });
       },
       onError: () => { if (!done) { done = true; clearTimeout(tm); resolve({}); } }
@@ -2096,7 +2320,13 @@ function readId3TagsSafe(url) {
 async function fetchItunesArtwork(artist, title) {
   try {
     const d = await (await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(`${artist} ${title}`.trim())}&media=music&limit=1`)).json();
-    return d.results?.[0]?.artworkUrl100?.replace('100x100bb', '300x300bb') || null;
+    const base = d.results?.[0]?.artworkUrl100;
+    if (!base) return null;
+    for (const size of ['1200x1200bb', '600x600bb', '300x300bb']) {
+      const candidate = base.replace('100x100bb', size);
+      if (await probeImageLoadable(candidate, 2200)) return candidate;
+    }
+    return base.replace('100x100bb', '600x600bb');
   } catch (e) { return null; }
 }
 async function fetchLrclibLyrics(artist, title) {
@@ -2480,7 +2710,7 @@ function updateMediaSessionMetadata(t) {
   if (!('mediaSession' in navigator) || !t) return;
   try {
     let u = t.art || '사진1.jpg';
-    if (u.startsWith('data:')) u = new URL('사진1.jpg', window.location.href).href; else if (!u.startsWith('http')) u = new URL(u, window.location.href).href;
+    if (u.startsWith('data:') && u.length > 400000) u = new URL('사진1.jpg', window.location.href).href; else if (!u.startsWith('data:') && !u.startsWith('http')) u = new URL(u, window.location.href).href;
     navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || 'Fairy Audio', album: t.folderName || 'RANDOM PLAY', artwork: [{ src: u, sizes: '512x512', type: 'image/jpeg' }] });
   } catch(e) {}
 }
@@ -2518,11 +2748,13 @@ function startVisualizerLoop() {
 function triggerCoverPicker(tgt) { coverPickerTarget = tgt; document.getElementById('cover-file-input').click(); }
 function handleCoverImageSelected(e) {
   const f = e.target.files?.[0]; if (!f) return;
-  compressImageBlobToDataUrl(f, 200, 0.75).then(u => {
+  blobToOriginalDataUrl(f).then(u => {
     if (!u) return;
     if (coverPickerTarget === 'track' && playQueue[queueIndex]) {
       updateTrackProperty(playQueue[queueIndex].id, 'art', u); playQueue[queueIndex].art = u;
       document.getElementById('np-cover-img').src = u; document.getElementById('mcb-cover-img').src = u; document.getElementById('mp-disc-img').src = u;
+      updateMediaSessionMetadata(playQueue[queueIndex]);
+      NativeMediaBridge.syncState();
     } else if (coverPickerTarget === 'folder' && musicCollections[selectedFolderIndex]) {
       musicCollections[selectedFolderIndex].cover = u; saveCollectionsToStorage(); renderLibraryView();
     }
@@ -3201,7 +3433,7 @@ function resetPromptToDefaultInEditor() {
 }
 
 function exportData() {
-  const payload = { version: 57, settings, uiTheme, freeChatSettings, freePlugins, focusSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
+  const payload = { version: 58, settings, uiTheme, freeChatSettings, freePlugins, focusSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
   try {
     const b64 = btoa(encodeURIComponent(JSON.stringify(payload)).replace(/%([0-9A-F]{2})/g, (m, p1) => String.fromCharCode('0x'+p1)));
     navigator.clipboard.writeText(b64).then(() => alert('전체 백업 코드가 복사되었습니다.')).catch(() => prompt('백업 코드:', b64));

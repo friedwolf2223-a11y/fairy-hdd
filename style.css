@@ -1291,3 +1291,42 @@ body.clean-mode .bg-gradient-overlay { opacity: 0.04; }
 @keyframes blinkDots { 0%, 20% { opacity: 0.2; } 50% { opacity: 1; } 100% { opacity: 0.2; } }
 @keyframes eqBounce { 0% { transform: scaleY(0.35); transform-origin: bottom; } 100% { transform: scaleY(1); transform-origin: bottom; } }
 .thinking-dots { animation: blinkDots 1.2s infinite; font-weight: 900; color: var(--lime); }
+
+/* 뒤로가기 종료 확인 토스트 (ZZZ × P5 인더스트리얼 스타일) */
+#exit-confirm-toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(84px, calc(env(safe-area-inset-bottom, 12px) + 72px));
+  transform: translateX(-50%) translateY(14px) skewX(-6deg);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 28px);
+  padding: 9px 14px 9px 10px;
+  background: rgba(12, 14, 20, 0.96);
+  color: var(--paper);
+  border: 2px solid #0C0E14;
+  border-left: 5px solid var(--lime);
+  box-shadow: 0 0 0 1px #2E3546, 4px 4px 0 #000;
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+  z-index: 1000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+#exit-confirm-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) skewX(-6deg);
+}
+#exit-confirm-toast > * { transform: skewX(6deg); }
+.exit-toast-tag {
+  background: var(--lime);
+  color: #0C0E14;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 900;
+  padding: 2px 5px;
+  flex-shrink: 0;
+}
