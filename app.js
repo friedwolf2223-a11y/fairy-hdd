@@ -65,6 +65,7 @@ const STORAGE_KEY_FREE_PLUGINS = 'fairy_free_plugins_v1';
 const STORAGE_KEY_SETTINGS = 'fairy_settings_v1';
 const STORAGE_KEY_SCHEDULES = 'fairy_schedules_v1';
 const STORAGE_KEY_UI_THEME = 'fairy_ui_theme_v1';
+const STORAGE_KEY_FOCUS = 'fairy_focus_settings_v1';
 
 const DEFAULT_MUSIC_COLLECTIONS = [{ id: 1, name: '기본 플레이리스트', cover: '사진1.jpg', tracks: [] }];
 
@@ -385,6 +386,741 @@ const NativeMediaBridge = {
   }
 };
 
+
+/* ============================================================
+   2-A2. 집중 모드 앱 차단 & AI 허락 임시 해제 엔진 (AccessibilityService 연동)
+============================================================ */
+const COMMON_FOCUS_APPS = [
+  { packageName: 'com.google.android.youtube', label: 'YouTube' },
+  { packageName: 'com.instagram.android', label: 'Instagram' },
+  { packageName: 'com.zhiliaoapp.musically', label: 'TikTok' },
+  { packageName: 'com.twitter.android', label: 'X (Twitter)' },
+  { packageName: 'com.netflix.mediaclient', label: 'Netflix' },
+  { packageName: 'com.kakao.talk', label: '카카오톡' },
+  { packageName: 'com.reddit.frontpage', label: 'Reddit' }
+];
+
+const FOCUS_APP_ALIASES = {
+  '유튜브': 'com.google.android.youtube',
+  'youtube': 'com.google.android.youtube',
+  '인스타': 'com.instagram.android',
+  '인스타그램': 'com.instagram.android',
+  'instagram': 'com.instagram.android',
+  '틱톡': 'com.zhiliaoapp.musically',
+  'tiktok': 'com.zhiliaoapp.musically',
+  '트위터': 'com.twitter.android',
+  'twitter': 'com.twitter.android',
+  'x': 'com.twitter.android',
+  '넷플릭스': 'com.netflix.mediaclient',
+  'netflix': 'com.netflix.mediaclient',
+  '카카오톡': 'com.kakao.talk',
+  '카톡': 'com.kakao.talk',
+  'kakaotalk': 'com.kakao.talk',
+  '레딧': 'com.reddit.frontpage',
+  'reddit': 'com.reddit.frontpage'
+};
+
+let focusSettings = {
+  enabled: false,
+  autoReleaseWhenDone: true,
+  strictness: 'normal',
+  blockedPackages: ['com.google.android.youtube'],
+  blockedLabels: { 'com.google.android.youtube': 'YouTube' },
+  allowMap: {}
+};
+let focusInstalledApps = [];
+let focusDraftEnabled = false;
+let focusDraftBlocked = new Set();
+let focusDraftLabels = {};
+let lastHandledBlockTs = 0;
+let focusPendingNegotiationPkg = '';
+let focusCountdownTimer = null;
+let focusAutoLaunchTimer = null;
+
+function getTodayPendingTasks() {
+  const td = getTodayDateStr();
+  return getTasksForDate(td).filter(t => !isTaskDoneOnDate(t, td));
+}
+
+const FairyFocusEngine = {
+  listenerBound: false,
+
+  getPlugin() {
+    return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.FairyFocus)
+      ? window.Capacitor.Plugins.FairyFocus
+      : null;
+  },
+
+  loadFromStorage() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_FOCUS));
+      if (saved && typeof saved === 'object') {
+        focusSettings.enabled = !!saved.enabled;
+        focusSettings.autoReleaseWhenDone = saved.autoReleaseWhenDone !== false;
+        focusSettings.strictness = ['strict', 'normal', 'lenient'].includes(saved.strictness) ? saved.strictness : 'normal';
+        if (Array.isArray(saved.blockedPackages)) {
+          focusSettings.blockedPackages = saved.blockedPackages.filter(Boolean);
+        }
+        if (saved.blockedLabels && typeof saved.blockedLabels === 'object') {
+          focusSettings.blockedLabels = { ...saved.blockedLabels };
+        }
+        if (saved.allowMap && typeof saved.allowMap === 'object') {
+          focusSettings.allowMap = { ...saved.allowMap };
+        }
+      }
+    } catch (e) {}
+    this.pruneExpiredAllows();
+  },
+
+  saveToStorage() {
+    this.pruneExpiredAllows();
+    localStorage.setItem(STORAGE_KEY_FOCUS, JSON.stringify(focusSettings));
+  },
+
+  pruneExpiredAllows() {
+    const now = Date.now();
+    let changed = false;
+    for (const [pkg, until] of Object.entries(focusSettings.allowMap || {})) {
+      if (!until || Number(until) <= now) {
+        delete focusSettings.allowMap[pkg];
+        changed = true;
+      }
+    }
+    return changed;
+  },
+
+  getAppLabel(pkg) {
+    if (!pkg) return '';
+    if (focusSettings.blockedLabels?.[pkg]) return focusSettings.blockedLabels[pkg];
+    const fromInst = focusInstalledApps.find(a => a.packageName === pkg);
+    if (fromInst) return fromInst.label;
+    const fromCommon = COMMON_FOCUS_APPS.find(a => a.packageName === pkg);
+    if (fromCommon) return fromCommon.label;
+    return pkg;
+  },
+
+  async init() {
+    this.loadFromStorage();
+    const plugin = this.getPlugin();
+    if (plugin && !this.listenerBound) {
+      this.listenerBound = true;
+      try {
+        plugin.addListener('appBlocked', (data) => {
+          if (data?.packageName) {
+            this.onAppBlocked(data.packageName, data.appName || this.getAppLabel(data.packageName), Number(data.timestamp) || Date.now(), false);
+          }
+        });
+      } catch (e) {
+        console.warn('FairyFocus listener error:', e);
+      }
+    }
+    if (plugin) {
+      try {
+        const nativeState = await plugin.getFocusState();
+        if (nativeState?.allowMap && typeof nativeState.allowMap === 'object') {
+          const now = Date.now();
+          for (const [pkg, until] of Object.entries(nativeState.allowMap)) {
+            const uNum = Number(until);
+            if (uNum > now) {
+              focusSettings.allowMap[pkg] = Math.max(Number(focusSettings.allowMap[pkg]) || 0, uNum);
+            }
+          }
+          this.saveToStorage();
+        }
+      } catch (e) {}
+    }
+    await this.syncToNative(false);
+    this.startCountdownTicker();
+    await this.checkPendingBlock();
+  },
+
+  async syncToNative(replaceAllowMap = false) {
+    this.pruneExpiredAllows();
+    const plugin = this.getPlugin();
+    if (plugin) {
+      const pending = getTodayPendingTasks();
+      try {
+        await plugin.syncFocusConfig({
+          enabled: !!focusSettings.enabled,
+          autoReleaseWhenDone: !!focusSettings.autoReleaseWhenDone,
+          blockedPackages: focusSettings.blockedPackages || [],
+          pendingCount: pending.length,
+          allowMap: focusSettings.allowMap || {},
+          replaceAllowMap: !!replaceAllowMap
+        });
+      } catch (e) {
+        console.warn('FairyFocus sync error:', e);
+      }
+    }
+    updateQuestBanner();
+    updateMenuFocusBar();
+    renderFocusActiveUnlocks();
+  },
+
+  async checkPendingBlock() {
+    const plugin = this.getPlugin();
+    if (!plugin) return;
+    try {
+      const res = await plugin.consumePendingBlock();
+      if (res && res.blocked && res.packageName) {
+        await this.onAppBlocked(res.packageName, res.appName || this.getAppLabel(res.packageName), Number(res.timestamp) || Date.now(), false);
+      }
+    } catch (e) {}
+  },
+
+  async onAppBlocked(pkg, appName, ts, isTest = false) {
+    const eventTs = Number(ts) || Date.now();
+    if (!isTest && eventTs <= lastHandledBlockTs) return;
+    lastHandledBlockTs = eventTs;
+    focusPendingNegotiationPkg = pkg;
+    const displayName = appName || this.getAppLabel(pkg);
+
+    // 모달/음악 화면/프리 채팅 정리 후 터미널로 즉시 복귀
+    const musicScr = document.getElementById('music-screen');
+    if (musicScr && musicScr.style.display === 'flex') closeMusicScreen();
+    closeFocusModal();
+    closeHddMenu();
+    closeSchedule();
+    if (currentRoom === 'free') exitFreeChatMode();
+    if (currentRoom !== 'daily') switchChatRoom('daily');
+    setBackgroundByTag('한심');
+
+    await triggerFocusInterceptReply(pkg, displayName, isTest);
+  },
+
+  async grantUnlock(pkg, minutes = 10, autoLaunch = true) {
+    const cleanPkg = (pkg || '').trim();
+    if (!cleanPkg) return null;
+    const clampedMin = Math.max(1, Math.min(180, Math.round(Number(minutes) || 10)));
+    const allowUntil = Date.now() + clampedMin * 60000;
+    focusSettings.allowMap[cleanPkg] = allowUntil;
+    this.saveToStorage();
+    if (focusPendingNegotiationPkg === cleanPkg) focusPendingNegotiationPkg = '';
+
+    const plugin = this.getPlugin();
+    if (plugin) {
+      try {
+        const res = await plugin.grantTempUnlock({
+          packageName: cleanPkg,
+          minutes: clampedMin,
+          launchApp: false
+        });
+        if (res && res.allowUntil) {
+          focusSettings.allowMap[cleanPkg] = Number(res.allowUntil);
+          this.saveToStorage();
+        }
+      } catch (e) {}
+    }
+
+    await this.syncToNative(false);
+
+    if (autoLaunch && plugin) {
+      if (focusAutoLaunchTimer) clearTimeout(focusAutoLaunchTimer);
+      focusAutoLaunchTimer = setTimeout(() => {
+        plugin.openApp({ packageName: cleanPkg }).catch(() => {});
+      }, 1800);
+    }
+
+    return { packageName: cleanPkg, minutes: clampedMin, allowUntil: focusSettings.allowMap[cleanPkg] };
+  },
+
+  async revokeUnlock(pkg = 'ALL') {
+    if (!pkg || pkg === 'ALL') {
+      focusSettings.allowMap = {};
+    } else {
+      delete focusSettings.allowMap[pkg];
+    }
+    this.saveToStorage();
+    const plugin = this.getPlugin();
+    if (plugin) {
+      try { await plugin.revokeTempUnlock({ packageName: pkg || 'ALL' }); } catch (e) {}
+    }
+    await this.syncToNative(true);
+  },
+
+  async openApp(pkg) {
+    const plugin = this.getPlugin();
+    if (!plugin) {
+      alert(`🌐 웹 모드에서는 [${this.getAppLabel(pkg)}] 앱을 직접 실행할 수 없습니다. APK에서 실행됩니다.`);
+      return;
+    }
+    try {
+      const res = await plugin.openApp({ packageName: pkg });
+      if (!res?.ok) alert(`앱(${pkg})을 실행할 수 없습니다. 설치 여부를 확인해 주세요.`);
+    } catch (e) {
+      alert('앱 실행 오류: ' + e.message);
+    }
+  },
+
+  startCountdownTicker() {
+    if (focusCountdownTimer) clearInterval(focusCountdownTimer);
+    focusCountdownTimer = setInterval(() => {
+      const hadEntries = Object.keys(focusSettings.allowMap || {}).length > 0;
+      if (!hadEntries) return;
+      const expired = this.pruneExpiredAllows();
+      if (expired) {
+        this.saveToStorage();
+        this.syncToNative(true);
+      } else {
+        updateQuestBanner();
+        const modal = document.getElementById('focus-modal');
+        if (modal && modal.style.display === 'flex') renderFocusActiveUnlocks();
+      }
+    }, 1000);
+  }
+};
+
+function formatRemainingMs(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function resolveBlockedPackage(token) {
+  const raw = (token || '').trim();
+  if (!raw) return focusPendingNegotiationPkg || focusSettings.blockedPackages[0] || 'com.google.android.youtube';
+  const low = raw.toLowerCase();
+  if (FOCUS_APP_ALIASES[low]) return FOCUS_APP_ALIASES[low];
+  if (raw.includes('.')) return raw;
+
+  for (const pkg of focusSettings.blockedPackages) {
+    const lbl = (focusSettings.blockedLabels?.[pkg] || '').toLowerCase();
+    if (lbl && (lbl === low || lbl.includes(low) || low.includes(lbl))) return pkg;
+  }
+  const instHit = focusInstalledApps.find(a => (a.label || '').toLowerCase().includes(low) || (a.packageName || '').toLowerCase().includes(low));
+  if (instHit) return instHit.packageName;
+  const commonHit = COMMON_FOCUS_APPS.find(a => (a.label || '').toLowerCase().includes(low));
+  if (commonHit) return commonHit.packageName;
+  return focusPendingNegotiationPkg || raw;
+}
+
+function buildFocusSystemPromptSection() {
+  const pending = getTodayPendingTasks();
+  const blockedLines = (focusSettings.blockedPackages || []).map(pkg => {
+    const label = FairyFocusEngine.getAppLabel(pkg);
+    const until = Number(focusSettings.allowMap?.[pkg]) || 0;
+    const statusStr = until > Date.now()
+      ? `임시허용 중 (${formatRemainingMs(until - Date.now())} 남음)`
+      : (pending.length === 0 && focusSettings.autoReleaseWhenDone ? '자동해제됨(잔여0)' : '잠김');
+    return `  * ${label} (${pkg}) - ${statusStr}`;
+  }).join('\n') || '  * (지정된 앱 없음)';
+
+  const strictGuide = {
+    strict: '매우 엄격 — 학습·필수 연락 등 극히 타당한 이유가 아니면 단호히 거절하고 [감정:한심]으로 일침. 허락하더라도 최대 10분.',
+    normal: '보통 — 강의 시청, 필수 확인, 짧은 휴식 약속 등 구체적이고 타당한 이유라면 5~20분 임시 허용.',
+    lenient: '유연 — 일정 복귀 약속만 받아내면 10~30분 임시 허용.'
+  }[focusSettings.strictness || 'normal'];
+
+  const recentLine = focusPendingNegotiationPkg
+    ? `\n- 방금 차단되어 터미널로 복귀한 앱: ${FairyFocusEngine.getAppLabel(focusPendingNegotiationPkg)} (${focusPendingNegotiationPkg})`
+    : '';
+
+  return `\n\n[★ 집중 모드 앱 차단 & AI 허락 프로토콜]
+- 집중 모드 상태: ${focusSettings.enabled ? 'ON' : 'OFF'}
+- 오늘 미완료 의뢰 수: ${pending.length}건
+- 자동 해제(의뢰 0건 시): ${focusSettings.autoReleaseWhenDone ? 'ON' : 'OFF'}
+- 허락 엄격도: ${strictGuide}${recentLine}
+- 차단 관리 대상 앱:\n${blockedLines}
+[규칙]
+1. 미완료 의뢰가 남아 있을 때 마스터가 차단 앱을 열어 달라고 하면 엄격도에 따라 심사하십시오.
+2. 거절할 때는 [FOCUS_ACTION:...] 태그를 출력하지 말고 [감정:한심]과 함께 남은 의뢰를 먼저 처리하도록 일침을 가하십시오.
+3. 허락하기로 결정했다면 [감정:기본]으로 응답하고 답변 맨 끝에 반드시 아래 태그를 출력하십시오:
+   - 임시 허용 + 앱 자동 실행: [FOCUS_ACTION:ALLOW|패키지명|허용분] (예: [FOCUS_ACTION:ALLOW|com.google.android.youtube|15])
+4. 마스터가 다시 잠그고 싶다고 하면: [FOCUS_ACTION:LOCK|패키지명] 또는 [FOCUS_ACTION:LOCK|ALL]
+5. 마스터가 집중 모드 ON/OFF를 명확히 지시하면: [FOCUS_ACTION:ON] 또는 [FOCUS_ACTION:OFF]`;
+}
+
+function executeAiFocusActions(rawText) {
+  const re = /\[FOCUS_ACTION:([^\]]+)\]/g;
+  const logs = [];
+  let m;
+  while ((m = re.exec(rawText)) !== null) {
+    const parts = m[1].split('|').map(s => s.trim());
+    const cmd = (parts[0] || '').toUpperCase();
+    if (cmd === 'ALLOW' && parts[1]) {
+      const pkg = resolveBlockedPackage(parts[1]);
+      const mins = Math.max(1, Math.min(180, Math.round(Number(parts[2]) || 10)));
+      const label = FairyFocusEngine.getAppLabel(pkg);
+      FairyFocusEngine.grantUnlock(pkg, mins, true);
+      logs.push({
+        text: `🔓 임시 허용 발급: ${label} (${mins}분간 실행 가능 · 잠시 후 자동 실행)`,
+        className: 'focus-action-chip unlocked',
+        launchPkg: pkg
+      });
+    } else if (cmd === 'LOCK') {
+      const target = (parts[1] || 'ALL').trim();
+      const resolved = target.toUpperCase() === 'ALL' ? 'ALL' : resolveBlockedPackage(target);
+      FairyFocusEngine.revokeUnlock(resolved);
+      logs.push({
+        text: resolved === 'ALL'
+          ? '🔒 모든 앱 임시 허용을 회수하여 다시 잠갔습니다.'
+          : `🔒 [${FairyFocusEngine.getAppLabel(resolved)}] 다시 잠금 완료`,
+        className: 'focus-action-chip'
+      });
+    } else if (cmd === 'ON') {
+      focusSettings.enabled = true;
+      FairyFocusEngine.saveToStorage();
+      FairyFocusEngine.syncToNative(false);
+      logs.push({ text: '🛡️ 집중 모드가 활성화되었습니다.', className: 'focus-action-chip' });
+    } else if (cmd === 'OFF') {
+      focusSettings.enabled = false;
+      FairyFocusEngine.saveToStorage();
+      FairyFocusEngine.syncToNative(false);
+      logs.push({ text: '🔓 집중 모드가 비활성화되었습니다.', className: 'focus-action-chip unlocked' });
+    }
+  }
+  return logs;
+}
+
+async function triggerFocusInterceptReply(pkg, appName, isTest = false) {
+  const pending = getTodayPendingTasks();
+  const displayApp = appName || pkg;
+  const detectMsg = `[집중감지] ${displayApp}|${pkg}|${isTest ? 'TEST' : 'BLOCK'}`;
+
+  const box = document.getElementById('chat-box');
+  box.appendChild(renderMessage('user', detectMsg));
+  box.scrollTop = box.scrollHeight;
+
+  dailyHistory.push({ role: 'user', parts: [{ text: detectMsg }] });
+
+  const fallbackReply = pending.length > 0
+    ? `[감정:한심] *붉은 보안 경고창이 시야를 가로막는다.* "마스터, 아직 오늘 의뢰가 ${pending.length}건(${pending.slice(0, 2).map(t => t.title).join(', ')}${pending.length > 2 ? ' 외' : ''}) 남아 있는데 [${displayApp}]을 여시려 하다니, 전력 낭비도 정도가 있습니다. 끝내고 오시거나 타당한 이유를 말씀하십시오."`
+    : `[감정:한심] *집중 모드 테스트 차단 파형이 점멸한다.* "마스터, [${displayApp}] 실행 시도가 감지되었습니다. 현재 테스트 모드이며, 실제 집중 모드에서 남은 의뢰가 있으면 지금처럼 즉시 차단해 복귀시킵니다."`;
+
+  if (!settings.apiKey) {
+    await playAiMessageSequence(fallbackReply, [{
+      text: `🚫 ${displayApp} 차단됨 (미완료 의뢰 ${pending.length}건) · API 키 입력 시 AI 맞춤 잔소리/허락 작동`,
+      className: 'focus-action-chip'
+    }]);
+    dailyHistory.push({ role: 'model', parts: [{ text: fallbackReply }] });
+    localStorage.setItem(STORAGE_KEY_DAILY, JSON.stringify(dailyHistory));
+    return;
+  }
+
+  const typing = document.createElement('div');
+  typing.className = 'msg-group ai-group';
+  typing.id = 'ai-typing-temp';
+  typing.innerHTML = `<div class="ai-avatar-anchor"><img class="ai-avatar-img" src="${getAvatarSrc()}"><div class="ai-sys-badge">AI</div></div><div><span class="ai-sender-name">${settings.name||'FAIRY'}</span></div><div class="narration">[INTERCEPT] ${displayApp} 접근 차단 분석 중<span class="thinking-dots">...</span></div>`;
+  box.appendChild(typing);
+  box.scrollTop = box.scrollHeight;
+
+  const taskSummary = pending.length
+    ? pending.map(t => `- [${t.category}] ${t.time} ${t.title}`).join('\n')
+    : '- (현재 오늘 미완료 의뢰 0건 — 차단 시뮬레이션 테스트 중)';
+
+  const interceptPrompt = `[시스템 이벤트] 마스터가 집중 모드 도중 차단 앱 [${displayApp}] (${pkg})을 실행하려다 페어리에 의해 강제 차단되어 터미널로 복귀했습니다.
+[오늘 미완료 의뢰]
+${taskSummary}
+
+[응답 지침]
+1. 반드시 맨 앞에 [감정:한심]을 붙이십시오.
+2. 별표(*...*) 지문으로 차단/경고 연출을 짧게 넣고, 따옴표("...")로 남은 의뢰를 구체적으로 언급하며 차갑고 재치 있게 한마디 일침을 가하십시오.
+3. "정말 열어야 한다면 타당한 이유를 말씀하십시오"라는 여지를 남겨 자연스럽게 협상으로 이어지게 하십시오.
+4. 아직 허락하지 않았으므로 [FOCUS_ACTION:...] 태그는 절대 출력하지 마십시오.`;
+
+  try {
+    const sysPrompt = `${settings.prompt || DEFAULT_PROMPT}${buildFocusSystemPromptSection()}`;
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${settings.model}:generateContent?key=${settings.apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: interceptPrompt }] }],
+        generationConfig: { temperature: 0.85 }
+      })
+    });
+    const data = await res.json();
+    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || fallbackReply;
+    document.getElementById('ai-typing-temp')?.remove();
+    await playAiMessageSequence(reply, [{
+      text: `🚫 집중 모드: ${displayApp} 실행 차단됨 (남은 의뢰 ${pending.length}건)`,
+      className: 'focus-action-chip'
+    }]);
+    dailyHistory.push({ role: 'model', parts: [{ text: reply }] });
+    localStorage.setItem(STORAGE_KEY_DAILY, JSON.stringify(dailyHistory));
+  } catch (e) {
+    document.getElementById('ai-typing-temp')?.remove();
+    await playAiMessageSequence(fallbackReply, [{
+      text: `🚫 ${displayApp} 차단됨 (오프라인 기본 응답)`,
+      className: 'focus-action-chip'
+    }]);
+    dailyHistory.push({ role: 'model', parts: [{ text: fallbackReply }] });
+    localStorage.setItem(STORAGE_KEY_DAILY, JSON.stringify(dailyHistory));
+  }
+}
+
+/* 집중 모드 UI / 모달 제어 */
+function updateMenuFocusBar() {
+  const bar = document.getElementById('menu-focus-bar');
+  const title = document.getElementById('menu-focus-title');
+  const sub = document.getElementById('menu-focus-sub');
+  const btn = document.getElementById('menu-focus-toggle-btn');
+  if (!bar || !title || !sub || !btn) return;
+  const pending = getTodayPendingTasks().length;
+  const isOn = !!focusSettings.enabled;
+  bar.classList.toggle('focus-on', isOn);
+  btn.classList.toggle('on', isOn);
+  btn.innerText = isOn ? 'ON' : 'OFF';
+  if (isOn) {
+    title.innerText = pending > 0 || !focusSettings.autoReleaseWhenDone
+      ? `🔒 집중 모드 ON (차단 ${focusSettings.blockedPackages.length}개)`
+      : `🔓 집중 모드 ON (잔여 0건 · 해제됨)`;
+    sub.innerText = pending > 0
+      ? `오늘 미완료 ${pending}건 · 터치해 권한/앱 관리`
+      : `오늘 의뢰 완수 · 앱 실행 허용 중`;
+  } else {
+    title.innerText = '🛡️ 집중 모드 OFF';
+    sub.innerText = '터치하여 차단 앱(유튜브 등)·권한 설정';
+  }
+}
+
+function toggleFocusQuickFromMenu() {
+  focusSettings.enabled = !focusSettings.enabled;
+  FairyFocusEngine.saveToStorage();
+  FairyFocusEngine.syncToNative(false);
+  if (focusSettings.enabled) {
+    const plugin = FairyFocusEngine.getPlugin();
+    if (plugin) {
+      plugin.getPermissionStatus().then(st => {
+        if (!st?.accessibilityEnabled) {
+          alert('집중 모드가 켜졌습니다. 실제 앱 차단을 작동시키려면 [접근성 서비스] 권한을 켜 주세요.');
+          closeHddMenu();
+          openFocusModal();
+        }
+      }).catch(() => {});
+    }
+  }
+}
+
+async function openFocusModal() {
+  FairyFocusEngine.pruneExpiredAllows();
+  focusDraftEnabled = !!focusSettings.enabled;
+  focusDraftBlocked = new Set(focusSettings.blockedPackages || []);
+  focusDraftLabels = { ...(focusSettings.blockedLabels || {}) };
+
+  document.getElementById('focus-auto-release').checked = focusSettings.autoReleaseWhenDone !== false;
+  document.getElementById('focus-strictness').value = focusSettings.strictness || 'normal';
+  document.getElementById('focus-app-search').value = '';
+  document.getElementById('focus-custom-pkg').value = '';
+  syncFocusDraftToggleUI();
+  renderFocusActiveUnlocks();
+  renderFocusAppList();
+  document.getElementById('focus-modal').style.display = 'flex';
+
+  await refreshFocusPermissionStatus();
+  if (FairyFocusEngine.getPlugin() && focusInstalledApps.length === 0) {
+    loadInstalledAppsForFocus(true);
+  }
+}
+
+function closeFocusModal() {
+  const el = document.getElementById('focus-modal');
+  if (el) el.style.display = 'none';
+}
+
+function toggleFocusEnabledInModal() {
+  focusDraftEnabled = !focusDraftEnabled;
+  syncFocusDraftToggleUI();
+}
+
+function syncFocusDraftToggleUI() {
+  const row = document.getElementById('focus-enabled-row');
+  const pill = document.getElementById('focus-enabled-pill');
+  if (row) row.classList.toggle('on', focusDraftEnabled);
+  if (pill) {
+    pill.classList.toggle('on', focusDraftEnabled);
+    pill.innerText = focusDraftEnabled ? 'ON' : 'OFF';
+  }
+}
+
+async function refreshFocusPermissionStatus() {
+  const plugin = FairyFocusEngine.getPlugin();
+  const webNotice = document.getElementById('focus-perm-web-notice');
+  const rowsWrap = document.getElementById('focus-perm-rows-wrap');
+  if (!plugin) {
+    if (webNotice) webNotice.style.display = 'block';
+    if (rowsWrap) rowsWrap.style.opacity = '0.55';
+    ['perm-status-accessibility', 'perm-status-overlay', 'perm-status-battery'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.innerText = 'APK 설치 후 확인 가능'; el.className = 'focus-perm-status'; }
+    });
+    return;
+  }
+  if (webNotice) webNotice.style.display = 'none';
+  if (rowsWrap) rowsWrap.style.opacity = '1';
+  try {
+    const st = await plugin.getPermissionStatus();
+    const setEl = (id, ok, okTxt, warnTxt) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.innerText = ok ? `✅ ${okTxt}` : `⚠️ ${warnTxt}`;
+      el.className = `focus-perm-status ${ok ? 'ok' : 'warn'}`;
+    };
+    setEl('perm-status-accessibility', !!st.accessibilityEnabled, '허용됨 (실시간 감지 작동)', '미허용 — [열기] → 설치된 앱 → Fairy HDD ON');
+    setEl('perm-status-overlay', !!st.overlayEnabled, '허용됨 (백그라운드 화면 복귀 OK)', '미허용 — 권장 설정');
+    setEl('perm-status-battery', !!st.batteryUnrestricted, '제한 없음 (안정 유지)', '최적화 중 — 제한 없음 권장');
+  } catch (e) {}
+}
+
+function openFocusPermSetting(type) {
+  const plugin = FairyFocusEngine.getPlugin();
+  if (!plugin) {
+    alert('현재 웹 브라우저 환경입니다. 새 APK를 설치한 뒤 눌러 주세요.');
+    return;
+  }
+  plugin.openPermissionSettings({ type }).catch(() => {});
+}
+
+function renderFocusActiveUnlocks() {
+  const card = document.getElementById('focus-active-unlocks-card');
+  const listEl = document.getElementById('focus-active-unlocks-list');
+  if (!card || !listEl) return;
+  const now = Date.now();
+  const entries = Object.entries(focusSettings.allowMap || {}).filter(([, until]) => Number(until) > now);
+  if (!entries.length) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = 'flex';
+  listEl.innerHTML = '';
+  entries.forEach(([pkg, until]) => {
+    const row = document.createElement('div');
+    row.className = 'focus-unlock-row';
+    const label = FairyFocusEngine.getAppLabel(pkg);
+    row.innerHTML = `
+      <div style="min-width:0; flex:1;">
+        <b style="color:var(--cyan);">${label}</b>
+        <span style="font-family:monospace; color:#CBD5E1; margin-left:4px;">${formatRemainingMs(Number(until) - now)} 남음</span>
+      </div>
+      <div style="display:flex; gap:4px; flex-shrink:0;">
+        <button type="button" class="mini-action-btn" style="border-color:var(--lime); color:var(--lime);" onclick="FairyFocusEngine.openApp('${pkg.replace(/'/g, "\\'")}')">열기</button>
+        <button type="button" class="mini-action-btn" style="border-color:var(--danger); color:#FF8BA0;" onclick="revokeFocusUnlock('${pkg.replace(/'/g, "\\'")}')">잠금</button>
+      </div>
+    `;
+    listEl.appendChild(row);
+  });
+}
+
+function revokeFocusUnlock(pkg) {
+  FairyFocusEngine.revokeUnlock(pkg);
+}
+
+async function loadInstalledAppsForFocus(silent = false) {
+  const plugin = FairyFocusEngine.getPlugin();
+  const btn = document.getElementById('btn-load-installed-apps');
+  if (!plugin) {
+    if (!silent) alert('웹 모드에서는 대표 앱 목록만 표시됩니다. APK 설치 시 폰의 모든 설치 앱이 자동으로 불러와집니다.');
+    renderFocusAppList();
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.innerText = '⏳ 로딩...'; }
+  try {
+    const res = await plugin.getInstalledApps();
+    if (Array.isArray(res?.apps) && res.apps.length > 0) {
+      focusInstalledApps = res.apps;
+      res.apps.forEach(a => {
+        if (focusDraftBlocked.has(a.packageName)) focusDraftLabels[a.packageName] = a.label;
+      });
+      renderFocusAppList();
+      if (!silent) alert(`✅ 설치된 앱 ${res.apps.length}개를 불러왔습니다.`);
+    }
+  } catch (e) {
+    if (!silent) alert('⚠️ 앱 목록 불러오기 오류: ' + e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerText = '🔄 설치 앱 불러오기'; }
+  }
+}
+
+function getMergedFocusAppCatalog() {
+  const map = new Map();
+  COMMON_FOCUS_APPS.forEach(a => map.set(a.packageName, a.label));
+  focusInstalledApps.forEach(a => map.set(a.packageName, a.label));
+  focusDraftBlocked.forEach(pkg => {
+    if (!map.has(pkg)) map.set(pkg, focusDraftLabels[pkg] || pkg);
+  });
+  return Array.from(map.entries()).map(([packageName, label]) => ({ packageName, label }));
+}
+
+function renderFocusAppList() {
+  const listEl = document.getElementById('focus-app-list');
+  const cntEl = document.getElementById('focus-blocked-count');
+  if (cntEl) cntEl.innerText = focusDraftBlocked.size;
+  if (!listEl) return;
+  const kw = (document.getElementById('focus-app-search')?.value || '').trim().toLowerCase();
+  let apps = getMergedFocusAppCatalog();
+  if (kw) {
+    apps = apps.filter(a => (a.label || '').toLowerCase().includes(kw) || (a.packageName || '').toLowerCase().includes(kw));
+  }
+  apps.sort((a, b) => {
+    const aBlk = focusDraftBlocked.has(a.packageName) ? 0 : 1;
+    const bBlk = focusDraftBlocked.has(b.packageName) ? 0 : 1;
+    if (aBlk !== bBlk) return aBlk - bBlk;
+    return (a.label || '').localeCompare(b.label || '', 'ko');
+  });
+
+  listEl.innerHTML = '';
+  if (!apps.length) {
+    listEl.innerHTML = '<div style="color:#64748B; font-size:0.75rem; text-align:center; padding:12px 0;">일치하는 앱이 없습니다.</div>';
+    return;
+  }
+  apps.forEach(a => {
+    const checked = focusDraftBlocked.has(a.packageName);
+    const row = document.createElement('label');
+    row.className = `focus-app-item ${checked ? 'blocked' : ''}`;
+    const safePkg = a.packageName.replace(/'/g, "\\'");
+    const safeLbl = a.label.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    row.innerHTML = `
+      <input type="checkbox" ${checked ? 'checked' : ''} style="width:16px; height:16px; accent-color:var(--danger); flex-shrink:0;" onchange="toggleDraftBlockedApp('${safePkg}', '${safeLbl}', this.checked)">
+      <div class="focus-app-info">
+        <div class="focus-app-name">${a.label}</div>
+        <div class="focus-app-pkg">${a.packageName}</div>
+      </div>
+    `;
+    listEl.appendChild(row);
+  });
+}
+
+function toggleDraftBlockedApp(pkg, label, checked) {
+  if (checked) {
+    focusDraftBlocked.add(pkg);
+    focusDraftLabels[pkg] = label || pkg;
+  } else {
+    focusDraftBlocked.delete(pkg);
+  }
+  renderFocusAppList();
+}
+
+function addCustomBlockedPackage() {
+  const inp = document.getElementById('focus-custom-pkg');
+  const raw = (inp?.value || '').trim();
+  if (!raw || !raw.includes('.')) {
+    return alert('올바른 안드로이드 패키지명을 입력해 주세요. (예: com.google.android.youtube)');
+  }
+  focusDraftBlocked.add(raw);
+  focusDraftLabels[raw] = focusDraftLabels[raw] || raw;
+  inp.value = '';
+  renderFocusAppList();
+}
+
+async function saveFocusSettings() {
+  focusSettings.enabled = !!focusDraftEnabled;
+  focusSettings.autoReleaseWhenDone = !!document.getElementById('focus-auto-release').checked;
+  focusSettings.strictness = document.getElementById('focus-strictness').value || 'normal';
+  focusSettings.blockedPackages = Array.from(focusDraftBlocked);
+  focusSettings.blockedLabels = { ...focusDraftLabels };
+  FairyFocusEngine.saveToStorage();
+  await FairyFocusEngine.syncToNative(false);
+  closeFocusModal();
+  alert(`✅ 집중 모드 설정이 저장되었습니다. (${focusSettings.enabled ? 'ON' : 'OFF'}, 차단 앱 ${focusSettings.blockedPackages.length}개)`);
+}
+
+function simulateFocusBlockTest() {
+  const pkg = focusDraftBlocked.values().next().value || focusSettings.blockedPackages[0] || 'com.google.android.youtube';
+  const label = focusDraftLabels[pkg] || FairyFocusEngine.getAppLabel(pkg);
+  FairyFocusEngine.onAppBlocked(pkg, label, Date.now(), true);
+}
+
 /* ============================================================
    2-B. 3중 하이브리드 한국어 TTS 엔진
    1순위: Capacitor 네이티브 Android TTS (@capacitor-community/text-to-speech)
@@ -490,6 +1226,7 @@ const FairyTtsEngine = {
       .replace(/\[감정:[^\]]+\]/g, '')
       .replace(/\[ACTION:[^\]]+\]/g, '')
       .replace(/\[MUSIC_ACTION:[^\]]+\]/g, '')
+      .replace(/\[FOCUS_ACTION:[^\]]+\]/g, '')
       .replace(/\*[^*]+\*/g, '')
       .replace(/「[^」]+」/g, '')
       .replace(/["“”]/g, '')
@@ -716,6 +1453,7 @@ window.onload = async function() {
   await initMusicSystem();
   NativeMediaBridge.init();
   await NativeAlarmEngine.init();
+  await FairyFocusEngine.init();
   NativeAlarmEngine.syncSchedules(schedules, false);
   setupBackgroundLifecycleHandlers();
   initLiveClock();
@@ -737,6 +1475,8 @@ function setupBackgroundLifecycleHandlers() {
       if (userWantsPlaying && audio && !audio.paused && 'mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
     } else {
       (activeLayer === 1 ? v1 : v2).play().catch(() => {});
+      FairyFocusEngine.checkPendingBlock();
+      const fm = document.getElementById('focus-modal'); if (fm && fm.style.display === 'flex') refreshFocusPermissionStatus();
     }
   });
 }
@@ -752,6 +1492,7 @@ function openHddMenu() {
   document.getElementById('hdd-menu-modal').style.display = 'flex';
   document.getElementById('menu-char-name').innerText = `FAIRY // ${settings.name || '페어리'}`;
   NativeAlarmEngine.updateStatusBadge();
+  updateMenuFocusBar();
 }
 function closeHddMenu() { document.getElementById('hdd-menu-modal').style.display = 'none'; }
 
@@ -2081,12 +2822,22 @@ function executeAiMusicActions(rawText) {
 
 
 function renderMessage(role, text) {
+  if (role === 'user' && typeof text === 'string' && text.startsWith('[집중감지]')) {
+    const info = text.replace('[집중감지]', '').trim().split('|');
+    const appLabel = (info[0] || '앱').trim();
+    const isTest = (info[2] || '').trim() === 'TEST';
+    const g = document.createElement('div');
+    g.className = 'msg-group user-group';
+    g.innerHTML = `<div class="focus-action-chip">🛡️ ${isTest ? '[테스트] ' : ''}[${appLabel}] 실행 감지 → 터미널 복귀</div>`;
+    return g;
+  }
   const g = document.createElement('div'); g.className = `msg-group ${role}-group`;
   let clean = text;
   const tm = text.match(/\[감정:([^\]]+)\]/);
   if (tm) { if (role === 'ai') setBackgroundByTag(tm[1].trim()); clean = text.replace(/\[감정:[^\]]+\]/g, '').trim(); }
   clean = clean.replace(/\[ACTION:[^\]]+\]/g, '')
-      .replace(/\[MUSIC_ACTION:[^\]]+\]/g, '').trim();
+      .replace(/\[MUSIC_ACTION:[^\]]+\]/g, '')
+      .replace(/\[FOCUS_ACTION:[^\]]+\]/g, '').trim();
   if (role === 'ai') {
     g.innerHTML += `<div class="ai-avatar-anchor"><img class="ai-avatar-img" src="${getAvatarSrc()}"><div class="ai-sys-badge">${currentRoom==='free'?'H-0':'AI'}</div></div><div><span class="ai-sender-name" style="${currentRoom==='free'?'color:var(--pink); border-color:var(--pink);':''}">${settings.name||'FAIRY'}</span></div>`;
   }
@@ -2107,7 +2858,8 @@ function parseAiResponse(fullText) {
   const tm = fullText.match(/\[감정:([^\]]+)\]/);
   if (tm) { emotion = tm[1].trim(); clean = fullText.replace(/\[감정:[^\]]+\]/g, '').trim(); }
   clean = clean.replace(/\[ACTION:[^\]]+\]/g, '')
-      .replace(/\[MUSIC_ACTION:[^\]]+\]/g, '').trim();
+      .replace(/\[MUSIC_ACTION:[^\]]+\]/g, '')
+      .replace(/\[FOCUS_ACTION:[^\]]+\]/g, '').trim();
   const items = [];
   clean.split(/((?:\*|\*\*|「)[\s\S]*?(?:\*|\*\*|」))/g).forEach(part => {
     const tr = (part||'').trim(); if (!tr) return;
@@ -2140,7 +2892,32 @@ async function playAiMessageSequence(fullText, actionLogs = []) {
       box.scrollTop = box.scrollHeight; await new Promise(r => setTimeout(r, Math.min(550, 300 + it.text.length * 7)));
     }
   }
-  actionLogs.forEach(log => { const c = document.createElement('div'); c.className = 'sys-action-chip'; c.textContent = log; g.appendChild(c); });
+  actionLogs.forEach(log => {
+    const c = document.createElement('div');
+    if (log && typeof log === 'object') {
+      c.className = log.className || 'sys-action-chip';
+      c.style.display = 'flex';
+      c.style.alignItems = 'center';
+      c.style.justifyContent = 'space-between';
+      c.style.gap = '8px';
+      const span = document.createElement('span');
+      span.textContent = log.text || '';
+      c.appendChild(span);
+      if (log.launchPkg) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mini-action-btn';
+        b.style.cssText = 'border-color:var(--lime); color:var(--lime); flex-shrink:0;';
+        b.textContent = '지금 열기';
+        b.onclick = () => FairyFocusEngine.openApp(log.launchPkg);
+        c.appendChild(b);
+      }
+    } else {
+      c.className = 'sys-action-chip';
+      c.textContent = log;
+    }
+    g.appendChild(c);
+  });
   box.scrollTop = box.scrollHeight;
 }
 
@@ -2179,6 +2956,7 @@ ${tagLines}`;
 - 완료: [ACTION:DONE|핵심단어]
 - 삭제: [ACTION:DELETE|핵심단어]
 [메인 감정 태그 제한: 반드시 [감정:기본] 또는 [감정:한심] 중 하나만 문장 맨 앞에 출력]`;
+    if (focusSettings.enabled || focusPendingNegotiationPkg) { sysPrompt += buildFocusSystemPromptSection(); }
     if (currentRoom === 'music') {
       const ct = playQueue[queueIndex];
       const allTracks = getAllUniqueTracks();
@@ -2215,6 +2993,7 @@ ${catalogStr}
     if (currentRoom !== 'free') {
       actionLogs.push(...executeAiScheduleActions(reply));
       if (currentRoom === 'music') actionLogs.push(...executeAiMusicActions(reply));
+      actionLogs.push(...executeAiFocusActions(reply));
     }
     document.getElementById('ai-typing-temp')?.remove();
     await playAiMessageSequence(reply, actionLogs);
@@ -2264,7 +3043,43 @@ function updateQuestBanner() {
   const td = getTodayDateStr(), tasks = getTasksForDate(td), rem = tasks.filter(t => !isTaskDoneOnDate(t, td)).length;
   const dd = schedules.filter(s => s.isDday && !s.done && s.date >= td).sort((a,b) => a.date.localeCompare(b.date))[0];
   const el = document.getElementById('quest-banner-summary');
-  if (el) el.innerText = `오늘 잔여 의뢰: ${rem}/${tasks.length}건` + (dd ? ` · [${calcDdayBadge(dd.date)} ${dd.title}]` : '');
+  const banner = document.getElementById('quest-status-banner');
+  const focusBtn = document.getElementById('banner-focus-btn');
+  const now = Date.now();
+  const activeUnlocks = Object.entries(focusSettings.allowMap || {}).filter(([, until]) => Number(until) > now);
+
+  if (banner) {
+    banner.classList.remove('focus-active', 'focus-cleared');
+    if (focusSettings.enabled) {
+      if (rem > 0 || !focusSettings.autoReleaseWhenDone) banner.classList.add('focus-active');
+      else banner.classList.add('focus-cleared');
+    }
+  }
+  if (focusBtn) {
+    focusBtn.classList.remove('focus-on', 'focus-cleared');
+    if (focusSettings.enabled) {
+      if (rem > 0 || !focusSettings.autoReleaseWhenDone) {
+        focusBtn.classList.add('focus-on');
+        focusBtn.innerText = '🔒 집중ON';
+      } else {
+        focusBtn.classList.add('focus-cleared');
+        focusBtn.innerText = '🔓 완수해제';
+      }
+    } else {
+      focusBtn.innerText = '🛡️ 집중';
+    }
+  }
+  if (el) {
+    let txt = `잔여 ${rem}/${tasks.length}건`;
+    if (dd) txt += ` · [${calcDdayBadge(dd.date)} ${dd.title}]`;
+    if (focusSettings.enabled && activeUnlocks.length > 0) {
+      const [uPkg, uUntil] = activeUnlocks[0];
+      txt += ` · ⏳${FairyFocusEngine.getAppLabel(uPkg)} ${formatRemainingMs(Number(uUntil) - now)}`;
+    } else if (focusSettings.enabled && (rem > 0 || !focusSettings.autoReleaseWhenDone)) {
+      txt += ` · 차단 ${focusSettings.blockedPackages.length}개`;
+    }
+    el.innerText = txt;
+  }
 }
 function changeCalendarMonth(delta) { calViewMonth += delta; if (calViewMonth < 0) { calViewMonth = 11; calViewYear--; } else if (calViewMonth > 11) { calViewMonth = 0; calViewYear++; } renderMiniCalendar(); }
 function renderMiniCalendar() {
@@ -2291,6 +3106,7 @@ function saveSchedules() {
   renderMiniCalendar();
   updateQuestBanner();
   NativeAlarmEngine.syncSchedules(schedules, false);
+  FairyFocusEngine.syncToNative(false);
 }
 function addSchedule() {
   const dateVal = document.getElementById('sched-date').value, title = document.getElementById('sched-title').value.trim();
@@ -2362,7 +3178,7 @@ function resetPromptToDefaultInEditor() {
 }
 
 function exportData() {
-  const payload = { version: 55, settings, uiTheme, freeChatSettings, freePlugins, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
+  const payload = { version: 56, settings, uiTheme, freeChatSettings, freePlugins, focusSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
   try {
     const b64 = btoa(encodeURIComponent(JSON.stringify(payload)).replace(/%([0-9A-F]{2})/g, (m, p1) => String.fromCharCode('0x'+p1)));
     navigator.clipboard.writeText(b64).then(() => alert('✅ 전체 백업 코드가 복사되었습니다.')).catch(() => prompt('백업 코드:', b64));
@@ -2376,6 +3192,7 @@ async function importData() {
     if (d.uiTheme) { uiTheme = { ...DEFAULT_UI_THEME, ...d.uiTheme }; localStorage.setItem(STORAGE_KEY_UI_THEME, JSON.stringify(uiTheme)); applyUiThemeToDom(uiTheme); }
     if (d.freeChatSettings) Object.assign(freeChatSettings, d.freeChatSettings);
     if (Array.isArray(d.freePlugins) && d.freePlugins.length) { freePlugins = d.freePlugins; localStorage.setItem(STORAGE_KEY_FREE_PLUGINS, JSON.stringify(freePlugins)); }
+    if (d.focusSettings && typeof d.focusSettings === 'object') { Object.assign(focusSettings, d.focusSettings); FairyFocusEngine.saveToStorage(); await FairyFocusEngine.syncToNative(true); }
     dailyHistory = d.dailyHistory || []; schedHistory = d.schedHistory || []; musicChatHistory = d.musicChatHistory || []; freeChatHistory = d.freeChatHistory || [];
     schedules = d.schedules || []; musicCollections = d.musicCollections || musicCollections;
     localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));

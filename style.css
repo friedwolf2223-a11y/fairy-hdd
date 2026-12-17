@@ -396,3 +396,90 @@ body.clean-mode .bg-gradient-overlay { opacity: 0.05; }
   border-radius: 3px; font-size: 0.72rem; font-weight: 800; padding: 3px 6px;
   max-width: 130px; outline: none; cursor: pointer;
 }
+
+/* 집중 모드 (앱 차단기) 배너 & SYS 토글 바 & 모달 UI */
+#quest-status-banner { flex-wrap: wrap; row-gap: 5px; }
+#quest-status-banner.focus-active {
+  background: rgba(34, 8, 16, 0.94);
+  border-bottom-color: var(--danger);
+}
+#quest-status-banner.focus-cleared {
+  background: rgba(10, 26, 20, 0.94);
+  border-bottom-color: var(--lime);
+}
+.mcb-focus-btn {
+  border-color: #94A3B8; color: #CBD5E1; background: #0B0D12;
+}
+.mcb-focus-btn.focus-on {
+  border-color: var(--danger); color: #FF8BA0; background: rgba(255, 59, 92, 0.16);
+  animation: pulseDot 2.2s infinite;
+}
+.mcb-focus-btn.focus-cleared {
+  border-color: var(--lime); color: var(--lime); background: rgba(216, 250, 0, 0.12);
+}
+
+.hdd-focus-quick-bar {
+  margin: 0 14px 4px; padding: 8px 10px;
+  background: #141925; border: 1.5px solid #3B465E; border-radius: 5px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.hdd-focus-quick-bar.focus-on {
+  border-color: var(--danger); background: rgba(255, 59, 92, 0.1);
+}
+.hdd-focus-quick-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.hdd-focus-quick-title { font-size: 0.8rem; font-weight: 900; color: #F1F5F9; font-family: monospace; }
+.hdd-focus-quick-sub { font-size: 0.68rem; color: #94A3B8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.focus-card {
+  background: #090B10; border: 1px solid #2E374A; border-radius: 5px;
+  padding: 10px; display: flex; flex-direction: column; gap: 7px;
+}
+.focus-card.danger-card { border-color: rgba(255, 59, 92, 0.55); background: rgba(34, 10, 18, 0.55); }
+.focus-perm-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 6px 8px; background: #121622; border: 1px solid #2A3244; border-radius: 4px;
+}
+.focus-perm-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.focus-perm-name { font-size: 0.76rem; font-weight: 800; color: #F1F5F9; }
+.focus-perm-status { font-size: 0.66rem; color: #94A3B8; font-family: monospace; }
+.focus-perm-status.ok { color: var(--lime); }
+.focus-perm-status.warn { color: #FF8BA0; }
+
+.focus-toggle-switch {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 10px; background: #121622; border: 1.5px solid #3B465E; border-radius: 5px; cursor: pointer;
+}
+.focus-toggle-switch.on { border-color: var(--danger); background: rgba(255, 59, 92, 0.14); }
+.focus-pill-toggle {
+  padding: 4px 10px; border-radius: 999px; font-size: 0.7rem; font-weight: 900; font-family: monospace;
+  background: #1E2533; color: #94A3B8; border: 1px solid #475569; flex-shrink: 0;
+}
+.focus-pill-toggle.on {
+  background: var(--danger); color: #fff; border-color: var(--danger);
+}
+
+.focus-app-list {
+  display: flex; flex-direction: column; gap: 5px; max-height: 210px; overflow-y: auto;
+  padding-right: 2px;
+}
+.focus-app-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: #121622; border: 1px solid #2A3244; padding: 7px 9px; border-radius: 4px; cursor: pointer;
+}
+.focus-app-item.blocked { border-color: rgba(255, 59, 92, 0.65); background: rgba(255, 59, 92, 0.08); }
+.focus-app-info { flex: 1; min-width: 0; }
+.focus-app-name { font-size: 0.8rem; font-weight: 800; color: #F1F5F9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.focus-app-pkg { font-size: 0.64rem; color: #64748B; font-family: monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.focus-unlock-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  background: rgba(0, 240, 255, 0.08); border: 1px solid var(--cyan); border-radius: 4px;
+  padding: 6px 8px; font-size: 0.74rem;
+}
+.focus-action-chip {
+  background: rgba(255, 59, 92, 0.14); border: 1px solid var(--danger); color: #FF8BA0;
+  font-family: monospace; font-size: 0.75rem; font-weight: 800; padding: 5px 9px; border-radius: 3px;
+}
+.focus-action-chip.unlocked {
+  background: rgba(0, 240, 255, 0.14); border-color: var(--cyan); color: var(--cyan);
+}

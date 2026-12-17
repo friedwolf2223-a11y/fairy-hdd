@@ -70,12 +70,13 @@
       </div>
     </div>
 
-    <!-- 의뢰(일정) 탭 요약 배너 -->
+    <!-- 의뢰(일정) & 집중 모드 요약 배너 -->
     <div id="quest-status-banner">
-      <span id="quest-banner-summary" style="color:#E2E8F0; font-weight:700;">오늘 잔여 의뢰: 0건</span>
-      <div style="display:flex; gap:5px;">
+      <span id="quest-banner-summary" style="color:#E2E8F0; font-weight:700; flex:1; min-width:140px;">오늘 잔여 의뢰: 0건</span>
+      <div style="display:flex; gap:4px; flex-shrink:0;">
+        <button id="banner-focus-btn" class="mcb-btn mcb-focus-btn" onclick="openFocusModal()">🛡️ 집중</button>
         <button class="mcb-btn" style="border-color:var(--cyan); color:var(--cyan);" onclick="triggerDailyBriefing()">📡 브리핑</button>
-        <button class="mcb-btn" onclick="openSchedule()">📅 의뢰관리</button>
+        <button class="mcb-btn" onclick="openSchedule()">📅 의뢰</button>
       </div>
     </div>
 
@@ -312,6 +313,14 @@
         </div>
       </div>
 
+      <div id="menu-focus-bar" class="hdd-focus-quick-bar">
+        <div class="hdd-focus-quick-info" onclick="closeHddMenu(); openFocusModal();" style="cursor:pointer;">
+          <div id="menu-focus-title" class="hdd-focus-quick-title">🛡️ 집중 모드 OFF</div>
+          <div id="menu-focus-sub" class="hdd-focus-quick-sub">터치하여 차단 앱(유튜브 등)·권한 설정</div>
+        </div>
+        <button type="button" id="menu-focus-toggle-btn" class="focus-pill-toggle" onclick="toggleFocusQuickFromMenu()">OFF</button>
+      </div>
+
       <div class="hdd-apps-grid">
         <button class="hdd-app-item" onclick="launchApp('free')">
           <div class="hdd-icon-box" style="border-color:var(--pink);">
@@ -526,6 +535,112 @@
     </div>
   </div>
 
+  <!-- 🛡️ 집중 모드 (앱 차단기 & AI 허락 프로토콜) 모달 -->
+  <div id="focus-modal" class="modal-overlay">
+    <div class="modal-content" style="border-color:var(--danger);">
+      <h3 style="color:#FF8BA0; border-left-color:var(--danger); justify-content:space-between;">
+        <span>🛡️ 집중 모드 (앱 차단기)</span>
+        <button type="button" class="mini-action-btn" onclick="simulateFocusBlockTest()" style="border-color:var(--lime); color:var(--lime);">⚡ 차단 테스트</button>
+      </h3>
+
+      <!-- 활성화 스위치 -->
+      <div id="focus-enabled-row" class="focus-toggle-switch" onclick="toggleFocusEnabledInModal()">
+        <div>
+          <div style="font-size:0.86rem; font-weight:900; color:#fff;">집중 모드 활성화</div>
+          <div id="focus-enabled-desc" style="font-size:0.7rem; color:#94A3B8; margin-top:2px;">미완료 의뢰가 남아 있으면 지정 앱 실행을 가로채 페어리로 복귀</div>
+        </div>
+        <span id="focus-enabled-pill" class="focus-pill-toggle">OFF</span>
+      </div>
+
+      <div class="focus-card">
+        <label style="display:flex; align-items:center; gap:6px; color:#E2E8F0; cursor:pointer;">
+          <input type="checkbox" id="focus-auto-release" style="width:15px; height:15px; accent-color:var(--lime);">
+          <span>오늘 미완료 의뢰가 0건이면 자동 해제</span>
+        </label>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <label for="focus-strictness" style="flex-shrink:0;">🤖 AI 허락 엄격도</label>
+          <select id="focus-strictness" style="max-width:200px; padding:5px 8px; font-size:0.78rem;">
+            <option value="strict">매우 엄격 (학습·필수만, 최대 10분)</option>
+            <option value="normal">보통 (타당한 설득 시 5~20분)</option>
+            <option value="lenient">유연 (복귀 약속 시 10~30분)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 현재 임시 허용 중인 앱 목록 (있을 때만 표시) -->
+      <div id="focus-active-unlocks-card" class="focus-card" style="display:none; border-color:var(--cyan);">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label style="color:var(--cyan);">⏳ 임시 허용 중인 앱</label>
+          <button type="button" class="mini-action-btn" onclick="revokeFocusUnlock('ALL')" style="border-color:var(--danger); color:#FF8BA0;">전체 잠금</button>
+        </div>
+        <div id="focus-active-unlocks-list" style="display:flex; flex-direction:column; gap:5px;"></div>
+      </div>
+
+      <!-- 안드로이드 권한 상태 체크 -->
+      <div class="focus-card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label style="color:var(--cyan);">🔐 안드로이드 차단 권한 상태</label>
+          <button type="button" class="mini-action-btn" onclick="refreshFocusPermissionStatus()">🔄 새로고침</button>
+        </div>
+        <div id="focus-perm-web-notice" style="font-size:0.7rem; color:#94A3B8; line-height:1.4; display:none;">
+          🌐 현재 웹 모드입니다. 새 APK를 설치하면 접근성 서비스 기반 실제 앱 차단이 활성화됩니다. ([⚡ 차단 테스트]로 AI 연출은 지금도 체험 가능)
+        </div>
+        <div id="focus-perm-rows-wrap" style="display:flex; flex-direction:column; gap:5px;">
+          <div class="focus-perm-row">
+            <div class="focus-perm-meta">
+              <span class="focus-perm-name">1. 접근성 서비스 (앱 실행 감지·차단)</span>
+              <span id="perm-status-accessibility" class="focus-perm-status warn">확인 중...</span>
+            </div>
+            <button type="button" class="mini-action-btn" onclick="openFocusPermSetting('accessibility')" style="border-color:var(--cyan); color:var(--cyan);">열기</button>
+          </div>
+          <div class="focus-perm-row">
+            <div class="focus-perm-meta">
+              <span class="focus-perm-name">2. 제한된 설정 허용 (APK 설치 시 필수)</span>
+              <span class="focus-perm-status">앱 정보 → 우측 상단 ⋮ → 제한된 설정 허용</span>
+            </div>
+            <button type="button" class="mini-action-btn" onclick="openFocusPermSetting('app_details')">앱정보</button>
+          </div>
+          <div class="focus-perm-row">
+            <div class="focus-perm-meta">
+              <span class="focus-perm-name">3. 다른 앱 위에 표시 (백그라운드 복귀)</span>
+              <span id="perm-status-overlay" class="focus-perm-status warn">확인 중...</span>
+            </div>
+            <button type="button" class="mini-action-btn" onclick="openFocusPermSetting('overlay')" style="border-color:var(--cyan); color:var(--cyan);">열기</button>
+          </div>
+          <div class="focus-perm-row">
+            <div class="focus-perm-meta">
+              <span class="focus-perm-name">4. 배터리 제한 없음 (차단기 유지)</span>
+              <span id="perm-status-battery" class="focus-perm-status warn">확인 중...</span>
+            </div>
+            <button type="button" class="mini-action-btn" onclick="openFocusPermSetting('battery')">열기</button>
+          </div>
+        </div>
+        <div style="font-size:0.68rem; color:#94A3B8; line-height:1.35;">
+          💡 삼성 <b>모드 및 루틴</b>에서 집중 모드 시작 시 <b>Fairy HDD 열기</b>를 연결하면 순정 홈을 유지한 채 집중 전용 화면처럼 쓸 수 있습니다.
+        </div>
+      </div>
+
+      <!-- 차단할 앱 선택 -->
+      <div class="focus-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <label style="color:var(--lime);">🚫 차단할 앱 선택 (<span id="focus-blocked-count">1</span>개)</label>
+          <button type="button" id="btn-load-installed-apps" class="mini-action-btn" onclick="loadInstalledAppsForFocus()" style="border-color:var(--lime); color:var(--lime);">🔄 설치 앱 불러오기</button>
+        </div>
+        <input type="text" id="focus-app-search" placeholder="🔍 앱 이름 또는 패키지명 검색..." oninput="renderFocusAppList()" style="padding:6px 9px; font-size:0.78rem;">
+        <div id="focus-app-list" class="focus-app-list"></div>
+        <div style="display:flex; gap:5px;">
+          <input type="text" id="focus-custom-pkg" placeholder="패키지명 직접 추가 (예: com.google.android.youtube)" style="flex:1; padding:6px 8px; font-size:0.74rem;">
+          <button type="button" class="mini-action-btn" onclick="addCustomBlockedPackage()" style="border-color:var(--cyan); color:var(--cyan); padding:0 10px;">+ 추가</button>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:8px;">
+        <button class="btn-save" style="flex:1; background:var(--danger); color:#fff;" onclick="saveFocusSettings()">저장 및 적용</button>
+        <button class="btn-cancel" onclick="closeFocusModal()">닫기</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 의뢰 & 네이티브 알림 관리 모달 -->
   <div id="schedule-modal" class="modal-overlay">
     <div class="modal-content">
@@ -632,7 +747,7 @@
       <textarea id="setting-prompt"></textarea>
 
       <div style="border-top:1px dashed #3B465E; padding-top:8px;">
-        <label>💾 데이터 백업 & 복원 (대화+프리채팅+의뢰+UI테마+음악)</label>
+        <label>💾 데이터 백업 & 복원 (대화+프리+의뢰+집중모드+UI+음악)</label>
         <div style="display:flex; gap:8px; margin-top:6px;">
           <button type="button" class="btn-sync" onclick="exportData()">📤 백업 코드 복사</button>
           <button type="button" class="btn-sync" onclick="importData()">📥 백업 코드 복원</button>
