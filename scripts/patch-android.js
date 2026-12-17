@@ -604,7 +604,7 @@ public class FairyFocusPrefs {
     }
 
     public static Set<String> getBlockedPackages(Context ctx) {
-        String raw = getPrefs(ctx).getString(KEY_BLOCKED_PACKAGES, "[\"com.google.android.youtube\"]");
+        String raw = getPrefs(ctx).getString(KEY_BLOCKED_PACKAGES, "[\\"com.google.android.youtube\\"]");
         Set<String> set = new HashSet<>();
         try {
             JSONArray arr = new JSONArray(raw);
