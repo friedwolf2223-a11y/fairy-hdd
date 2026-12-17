@@ -33,25 +33,26 @@ const DEFAULT_FREE_VIDEO_MAP = [
 ];
 
 const DEFAULT_UI_THEME = {
-  lime: '#D8FA00',
-  cyan: '#00F0FF',
-  aiBg: '#0E131D',
-  aiTxt: '#F2F6FA',
-  userBg: '#D8FA00',
-  userTxt: '#090B0E',
-  opacity: 0.92,
-  radius: 6,
+  lime: '#D2FF00',
+  cyan: '#00E5FF',
+  aiBg: '#F4F5F0',
+  aiTxt: '#0C0E14',
+  userBg: '#D2FF00',
+  userTxt: '#0C0E14',
+  opacity: 0.96,
+  radius: 2,
   fontSize: 14.5,
-  bgDim: 0.35,
-  scanline: 1,
+  bgDim: 0.22,
+  scanline: 0.45,
   avatar: ''
 };
 
 const UI_PRESETS = {
   zzz: { ...DEFAULT_UI_THEME },
-  cyberpink: { lime: '#FF2E93', cyan: '#00F0FF', aiBg: '#160B18', aiTxt: '#FDF2F8', userBg: '#FF2E93', userTxt: '#FFFFFF', opacity: 0.90, radius: 10, fontSize: 14.5, bgDim: 0.32, scanline: 0.8 },
-  midnight: { lime: '#60A5FA', cyan: '#38BDF8', aiBg: '#0B1324', aiTxt: '#E2E8F0', userBg: '#3B82F6', userTxt: '#FFFFFF', opacity: 0.92, radius: 12, fontSize: 14.5, bgDim: 0.38, scanline: 0.3 },
-  minimal: { lime: '#F8FAFC', cyan: '#94A3B8', aiBg: '#111318', aiTxt: '#F1F5F9', userBg: '#E2E8F0', userTxt: '#0F172A', opacity: 0.94, radius: 14, fontSize: 14.5, bgDim: 0.45, scanline: 0 }
+  p3r: { lime: '#2EE6FF', cyan: '#60A5FA', aiBg: '#0E1729', aiTxt: '#F2F6FA', userBg: '#2EE6FF', userTxt: '#08101C', opacity: 0.92, radius: 4, fontSize: 14.5, bgDim: 0.28, scanline: 0.4 },
+  p5pop: { lime: '#FF2345', cyan: '#F7F7F2', aiBg: '#F7F7F2', aiTxt: '#0D0D0F', userBg: '#FF2345', userTxt: '#FFFFFF', opacity: 0.97, radius: 0, fontSize: 14.5, bgDim: 0.28, scanline: 0.2 },
+  cyberpink: { lime: '#FF2E93', cyan: '#00E5FF', aiBg: '#160B18', aiTxt: '#FDF2F8', userBg: '#FF2E93', userTxt: '#FFFFFF', opacity: 0.92, radius: 4, fontSize: 14.5, bgDim: 0.28, scanline: 0.6 },
+  minimal: { lime: '#F8FAFC', cyan: '#94A3B8', aiBg: '#111318', aiTxt: '#F1F5F9', userBg: '#E2E8F0', userTxt: '#0F172A', opacity: 0.94, radius: 6, fontSize: 14.5, bgDim: 0.38, scanline: 0 }
 };
 
 const MAIN_HANSIM_TAGS = new Set(['한심', '화남', '경고', '걱정', '혼냄', '실망', '짜증']);
@@ -64,7 +65,7 @@ const STORAGE_KEY_FREE_SETTINGS = 'fairy_free_settings_v1';
 const STORAGE_KEY_FREE_PLUGINS = 'fairy_free_plugins_v1';
 const STORAGE_KEY_SETTINGS = 'fairy_settings_v1';
 const STORAGE_KEY_SCHEDULES = 'fairy_schedules_v1';
-const STORAGE_KEY_UI_THEME = 'fairy_ui_theme_v1';
+const STORAGE_KEY_UI_THEME = 'fairy_ui_theme_v2';
 const STORAGE_KEY_FOCUS = 'fairy_focus_settings_v1';
 
 const DEFAULT_MUSIC_COLLECTIONS = [{ id: 1, name: '기본 플레이리스트', cover: '사진1.jpg', tracks: [] }];
@@ -203,10 +204,10 @@ const NativeAlarmEngine = {
     const pill = document.getElementById('native-alarm-status');
     const menuSub = document.getElementById('menu-runtime-badge');
     if (this.isAvailable()) {
-      if (pill) pill.innerText = '✅ 안드로이드 자체 알람 활성화 (백그라운드 작동)';
+      if (pill) pill.innerText = 'NATIVE ALARM // 백그라운드 작동 중';
       if (menuSub) menuSub.innerText = 'NATIVE APP // 로컬 알림 연결됨';
     } else {
-      if (pill) pill.innerText = '🌐 웹 모드 (APK 설치 시 폰 자체 백그라운드 알림 작동)';
+      if (pill) pill.innerText = 'WEB MODE // APK 설치 시 백그라운드 작동';
       if (menuSub) menuSub.innerText = 'WEB MODE // 제3세대 총괄 AI 비서';
     }
   },
@@ -237,7 +238,7 @@ const NativeAlarmEngine = {
         if (isNaN(hour) || isNaN(minute)) continue;
 
         const basePayload = {
-          title: `⚡ [FAIRY] ${item.category} 의뢰 시간`,
+          title: `[FAIRY] ${item.category} 의뢰 시간`,
           body: `${item.time} - ${item.title}`,
           channelId: this.channelId
         };
@@ -279,9 +280,9 @@ const NativeAlarmEngine = {
       if (notifications.length > 0) {
         await plugin.schedule({ notifications });
       }
-      if (showToast) alert(`✅ 스마트폰 자체 알림 ${notifications.length}건이 재등록되었습니다.`);
+      if (showToast) alert(`스마트폰 자체 알림 ${notifications.length}건이 재등록되었습니다.`);
     } catch (e) {
-      if (showToast) alert('⚠️ 알람 동기화 오류: ' + e.message);
+      if (showToast) alert('알람 동기화 오류: ' + e.message);
     }
   },
   async sendTest() {
@@ -294,21 +295,21 @@ const NativeAlarmEngine = {
         await plugin.schedule({
           notifications: [{
             id: 999999999,
-            title: '⚡ [FAIRY] 로컬 알림 테스트 완료',
+            title: '[FAIRY] 로컬 알림 테스트 완료',
             body: '마스터, 구글 스크립트 없이 앱 자체 알림이 정상 작동 중입니다.',
             channelId: this.channelId,
             schedule: { at, allowWhileIdle: true }
           }]
         });
-        alert('🔔 3초 뒤에 알림이 울립니다! 지금 앱을 내리거나 화면을 꺼서 테스트해 보세요.');
+        alert('3초 뒤에 알림이 울립니다. 앱을 내리거나 화면을 꺼서 테스트해 보세요.');
       } catch (e) {
-        alert('⚠️ 알림 테스트 실패: ' + e.message);
+        alert('알림 테스트 실패: ' + e.message);
       }
     } else if ('Notification' in window) {
       const p = await Notification.requestPermission();
       if (p === 'granted') {
-        setTimeout(() => new Notification('⚡ [FAIRY] 웹 알림 테스트', { body: 'APK 설치 시 앱이 꺼져 있어도 동일하게 울립니다.' }), 3000);
-        alert('🔔 3초 뒤에 브라우저 테스트 알림이 표시됩니다.');
+        setTimeout(() => new Notification('[FAIRY] 웹 알림 테스트', { body: 'APK 설치 시 앱이 꺼져 있어도 동일하게 울립니다.' }), 3000);
+        alert('3초 뒤에 브라우저 테스트 알림이 표시됩니다.');
       } else {
         alert('브라우저 알림 권한이 거부되어 있습니다. APK 설치 후 사용해 보세요.');
       }
@@ -641,7 +642,7 @@ const FairyFocusEngine = {
   async openApp(pkg) {
     const plugin = this.getPlugin();
     if (!plugin) {
-      alert(`🌐 웹 모드에서는 [${this.getAppLabel(pkg)}] 앱을 직접 실행할 수 없습니다. APK에서 실행됩니다.`);
+      alert(`웹 모드에서는 [${this.getAppLabel(pkg)}] 앱을 직접 실행할 수 없습니다. APK에서 실행됩니다.`);
       return;
     }
     try {
@@ -744,7 +745,7 @@ function executeAiFocusActions(rawText) {
       const label = FairyFocusEngine.getAppLabel(pkg);
       FairyFocusEngine.grantUnlock(pkg, mins, true);
       logs.push({
-        text: `🔓 임시 허용 발급: ${label} (${mins}분간 실행 가능 · 잠시 후 자동 실행)`,
+        text: `UNLOCK // ${label} (${mins}분 임시 허용 · 잠시 후 실행)`,
         className: 'focus-action-chip unlocked',
         launchPkg: pkg
       });
@@ -754,20 +755,20 @@ function executeAiFocusActions(rawText) {
       FairyFocusEngine.revokeUnlock(resolved);
       logs.push({
         text: resolved === 'ALL'
-          ? '🔒 모든 앱 임시 허용을 회수하여 다시 잠갔습니다.'
-          : `🔒 [${FairyFocusEngine.getAppLabel(resolved)}] 다시 잠금 완료`,
+          ? 'LOCK // 모든 앱 임시 허용을 회수했습니다.'
+          : `LOCK // [${FairyFocusEngine.getAppLabel(resolved)}] 다시 잠금 완료`,
         className: 'focus-action-chip'
       });
     } else if (cmd === 'ON') {
       focusSettings.enabled = true;
       FairyFocusEngine.saveToStorage();
       FairyFocusEngine.syncToNative(false);
-      logs.push({ text: '🛡️ 집중 모드가 활성화되었습니다.', className: 'focus-action-chip' });
+      logs.push({ text: 'FOCUS ON // 집중 모드가 활성화되었습니다.', className: 'focus-action-chip' });
     } else if (cmd === 'OFF') {
       focusSettings.enabled = false;
       FairyFocusEngine.saveToStorage();
       FairyFocusEngine.syncToNative(false);
-      logs.push({ text: '🔓 집중 모드가 비활성화되었습니다.', className: 'focus-action-chip unlocked' });
+      logs.push({ text: 'FOCUS OFF // 집중 모드가 비활성화되었습니다.', className: 'focus-action-chip unlocked' });
     }
   }
   return logs;
@@ -790,7 +791,7 @@ async function triggerFocusInterceptReply(pkg, appName, isTest = false) {
 
   if (!settings.apiKey) {
     await playAiMessageSequence(fallbackReply, [{
-      text: `🚫 ${displayApp} 차단됨 (미완료 의뢰 ${pending.length}건) · API 키 입력 시 AI 맞춤 잔소리/허락 작동`,
+      text: `BLOCKED // ${displayApp} (잔여 의뢰 ${pending.length}건 · API 키 필요)`,
       className: 'focus-action-chip'
     }]);
     dailyHistory.push({ role: 'model', parts: [{ text: fallbackReply }] });
@@ -834,7 +835,7 @@ ${taskSummary}
     const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || fallbackReply;
     document.getElementById('ai-typing-temp')?.remove();
     await playAiMessageSequence(reply, [{
-      text: `🚫 집중 모드: ${displayApp} 실행 차단됨 (남은 의뢰 ${pending.length}건)`,
+      text: `BLOCKED // ${displayApp} 실행 차단됨 (잔여 의뢰 ${pending.length}건)`,
       className: 'focus-action-chip'
     }]);
     dailyHistory.push({ role: 'model', parts: [{ text: reply }] });
@@ -842,7 +843,7 @@ ${taskSummary}
   } catch (e) {
     document.getElementById('ai-typing-temp')?.remove();
     await playAiMessageSequence(fallbackReply, [{
-      text: `🚫 ${displayApp} 차단됨 (오프라인 기본 응답)`,
+      text: `BLOCKED // ${displayApp} (오프라인 기본 응답)`,
       className: 'focus-action-chip'
     }]);
     dailyHistory.push({ role: 'model', parts: [{ text: fallbackReply }] });
@@ -864,14 +865,14 @@ function updateMenuFocusBar() {
   btn.innerText = isOn ? 'ON' : 'OFF';
   if (isOn) {
     title.innerText = pending > 0 || !focusSettings.autoReleaseWhenDone
-      ? `🔒 집중 모드 ON (차단 ${focusSettings.blockedPackages.length}개)`
-      : `🔓 집중 모드 ON (잔여 0건 · 해제됨)`;
+      ? `FOCUS MODE // ON (${focusSettings.blockedPackages.length})`
+      : `FOCUS MODE // CLEAR`;
     sub.innerText = pending > 0
       ? `오늘 미완료 ${pending}건 · 터치해 권한/앱 관리`
-      : `오늘 의뢰 완수 · 앱 실행 허용 중`;
+      : `오늘 의뢰 완수 · 차단 자동 해제됨`;
   } else {
-    title.innerText = '🛡️ 집중 모드 OFF';
-    sub.innerText = '터치하여 차단 앱(유튜브 등)·권한 설정';
+    title.innerText = 'FOCUS MODE // OFF';
+    sub.innerText = '터치하여 차단 앱·권한 설정';
   }
 }
 
@@ -954,7 +955,7 @@ async function refreshFocusPermissionStatus() {
     const setEl = (id, ok, okTxt, warnTxt) => {
       const el = document.getElementById(id);
       if (!el) return;
-      el.innerText = ok ? `✅ ${okTxt}` : `⚠️ ${warnTxt}`;
+      el.innerText = ok ? `OK // ${okTxt}` : `WARN // ${warnTxt}`;
       el.className = `focus-perm-status ${ok ? 'ok' : 'warn'}`;
     };
     setEl('perm-status-accessibility', !!st.accessibilityEnabled, '허용됨 (실시간 감지 작동)', '미허용 — [열기] → 설치된 앱 → Fairy HDD ON');
@@ -1014,7 +1015,7 @@ async function loadInstalledAppsForFocus(silent = false) {
     renderFocusAppList();
     return;
   }
-  if (btn) { btn.disabled = true; btn.innerText = '⏳ 로딩...'; }
+  if (btn) { btn.disabled = true; btn.innerText = '로딩...'; }
   try {
     const res = await plugin.getInstalledApps();
     if (Array.isArray(res?.apps) && res.apps.length > 0) {
@@ -1023,12 +1024,12 @@ async function loadInstalledAppsForFocus(silent = false) {
         if (focusDraftBlocked.has(a.packageName)) focusDraftLabels[a.packageName] = a.label;
       });
       renderFocusAppList();
-      if (!silent) alert(`✅ 설치된 앱 ${res.apps.length}개를 불러왔습니다.`);
+      if (!silent) alert(`설치된 앱 ${res.apps.length}개를 불러왔습니다.`);
     }
   } catch (e) {
-    if (!silent) alert('⚠️ 앱 목록 불러오기 오류: ' + e.message);
+    if (!silent) alert('앱 목록 불러오기 오류: ' + e.message);
   } finally {
-    if (btn) { btn.disabled = false; btn.innerText = '🔄 설치 앱 불러오기'; }
+    if (btn) { btn.disabled = false; btn.innerText = '설치 앱 불러오기'; }
   }
 }
 
@@ -1112,7 +1113,7 @@ async function saveFocusSettings() {
   FairyFocusEngine.saveToStorage();
   await FairyFocusEngine.syncToNative(false);
   closeFocusModal();
-  alert(`✅ 집중 모드 설정이 저장되었습니다. (${focusSettings.enabled ? 'ON' : 'OFF'}, 차단 앱 ${focusSettings.blockedPackages.length}개)`);
+  alert(`집중 모드 설정이 저장되었습니다. (${focusSettings.enabled ? 'ON' : 'OFF'}, 차단 앱 ${focusSettings.blockedPackages.length}개)`);
 }
 
 function simulateFocusBlockTest() {
@@ -1192,9 +1193,9 @@ const FairyTtsEngine = {
     const isOn = settings.ttsEnabled === true;
     btn.classList.toggle('active', isOn);
     btn.classList.toggle('speaking', this.isSpeaking);
-    if (!isOn) txt.innerText = '🔇 TTS';
-    else if (this.isSpeaking) txt.innerText = '🗣️ 발화중';
-    else txt.innerText = '🔊 TTS';
+    if (!isOn) txt.innerText = 'TTS';
+    else if (this.isSpeaking) txt.innerText = 'LIVE';
+    else txt.innerText = 'TTS';
   },
 
   setBgmDucking(duck) {
@@ -1383,7 +1384,7 @@ function toggleTtsQuickMode() {
   FairyTtsEngine.updateHeaderBadge();
   const txtEl = document.getElementById('header-tts-status');
   if (txtEl) {
-    txtEl.innerText = settings.ttsEnabled ? '🔊 ON' : '🔇 OFF';
+    txtEl.innerText = settings.ttsEnabled ? 'ON' : 'OFF';
     setTimeout(() => FairyTtsEngine.updateHeaderBadge(), 900);
   }
 }
@@ -1510,13 +1511,13 @@ function launchApp(appId) {
 }
 
 /* ============================================================
-   4. 🎨 실시간 UI 스튜디오 엔진
+   4. 실시간 UI 스튜디오 엔진
 ============================================================ */
 function hexToRgbTriplet(hex) {
-  const clean = (hex || '#0E131D').replace('#', '');
+  const clean = (hex || '#F4F5F0').replace('#', '');
   const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean;
   const num = parseInt(full, 16);
-  if (isNaN(num)) return '14, 19, 29';
+  if (isNaN(num)) return '244, 245, 240';
   return `${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}`;
 }
 
@@ -1611,7 +1612,7 @@ function handleAvatarImageSelected(event) {
     if (!url) return;
     uiTheme.avatar = url;
     applyUiThemeToDom(uiTheme);
-    alert('✅ 프로필 사진이 변경되었습니다. [저장 후 닫기]를 눌러 확정하세요.');
+    alert('프로필 사진이 변경되었습니다. [저장 후 닫기]를 눌러 확정하세요.');
   });
   event.target.value = '';
 }
@@ -1626,7 +1627,7 @@ function resetUiTheme() {
 function saveUiStudio() {
   localStorage.setItem(STORAGE_KEY_UI_THEME, JSON.stringify(uiTheme));
   document.getElementById('ui-studio-modal').style.display = 'none';
-  alert('✅ UI 테마가 저장되었습니다.');
+  alert('UI 테마가 저장되었습니다.');
 }
 
 function closeUiStudio(revert = false) {
@@ -1651,7 +1652,7 @@ function copyThemeCssCode() {
   --bg-dim: ${uiTheme.bgDim};
   --scanline-opacity: ${uiTheme.scanline};
 }`;
-  navigator.clipboard?.writeText(css).then(() => alert('📋 현재 설정의 theme.css 코드가 복사되었습니다!')).catch(() => prompt('theme.css 코드:', css));
+  navigator.clipboard?.writeText(css).then(() => alert('현재 설정의 theme.css 코드가 복사되었습니다.')).catch(() => prompt('theme.css 코드:', css));
 }
 
 /* ============================================================
@@ -1726,7 +1727,7 @@ function applyPluginById(pluginId, showAlert = false) {
   if (currentRoom === 'free' && freeChatSettings.videoMap[0]) {
     setBackgroundByTag(freeChatSettings.videoMap[0].tag);
   }
-  if (showAlert) alert(`⚡ [${plugin.name}] 플러그인이 적용되었습니다.`);
+  if (showAlert) alert(`[${plugin.name}] 플러그인이 적용되었습니다.`);
 }
 
 function applySelectedFreePlugin() {
@@ -1744,7 +1745,7 @@ function quickSwitchFreePlugin(pluginId) {
     const chip = document.createElement('div');
     chip.className = 'sys-action-chip';
     chip.style.cssText = 'align-self:center; border-color:var(--pink); color:#FF85C0; background:rgba(255,46,147,0.14);';
-    chip.textContent = `🧩 플러그인 교체됨: ${plugin.name} (감정태그 ${plugin.videoMap.length}개)`;
+    chip.textContent = `PLUGIN // 교체됨: ${plugin.name} (감정태그 ${plugin.videoMap.length}개)`;
     box.appendChild(chip);
     box.scrollTop = box.scrollHeight;
   }
@@ -1767,7 +1768,7 @@ function saveCurrentAsNewFreePlugin() {
   freeChatSettings.videoMap = JSON.parse(JSON.stringify(newPlug.videoMap));
   localStorage.setItem(STORAGE_KEY_FREE_SETTINGS, JSON.stringify(freeChatSettings));
   saveFreePluginsStorage();
-  alert(`💾 [${newPlug.name}] 플러그인이 저장 및 적용되었습니다.`);
+  alert(`[${newPlug.name}] 플러그인이 저장 및 적용되었습니다.`);
 }
 
 function overwriteSelectedFreePlugin() {
@@ -1785,7 +1786,7 @@ function overwriteSelectedFreePlugin() {
   freeChatSettings.videoMap = JSON.parse(JSON.stringify(plugin.videoMap));
   localStorage.setItem(STORAGE_KEY_FREE_SETTINGS, JSON.stringify(freeChatSettings));
   saveFreePluginsStorage();
-  alert(`🔄 [${plugin.name}] 플러그인이 업데이트되었습니다.`);
+  alert(`[${plugin.name}] 플러그인이 업데이트되었습니다.`);
 }
 
 function deleteSelectedFreePlugin() {
@@ -1814,7 +1815,7 @@ function exportSingleFreePlugin() {
   };
   try {
     const b64 = btoa(encodeURIComponent(JSON.stringify(payload)).replace(/%([0-9A-F]{2})/g, (m, p1) => String.fromCharCode('0x'+p1)));
-    navigator.clipboard.writeText(b64).then(() => alert('📤 플러그인 코드가 클립보드에 복사되었습니다!')).catch(() => prompt('플러그인 코드:', b64));
+    navigator.clipboard.writeText(b64).then(() => alert('플러그인 코드가 클립보드에 복사되었습니다.')).catch(() => prompt('플러그인 코드:', b64));
   } catch (e) { alert('내보내기 오류: ' + e.message); }
 }
 
@@ -1834,8 +1835,8 @@ function importSingleFreePlugin() {
     applyPluginById(newPlug.id, false);
     saveFreePluginsStorage();
     loadSelectedFreePluginToEditor();
-    alert(`📥 [${newPlug.name}] 플러그인을 불러와 적용했습니다!`);
-  } catch (e) { alert('⚠️ 올바른 플러그인 코드가 아닙니다.'); }
+    alert(`[${newPlug.name}] 플러그인을 불러와 적용했습니다.`);
+  } catch (e) { alert('올바른 플러그인 코드가 아닙니다.'); }
 }
 
 function normalizeH0VideoPath(rawFile) {
@@ -1926,13 +1927,13 @@ function saveFreeSettings() {
   localStorage.setItem(STORAGE_KEY_FREE_SETTINGS, JSON.stringify(freeChatSettings));
   closeFreeSettingsModal();
   if (currentRoom === 'free' && freeChatSettings.videoMap[0]) setBackgroundByTag(freeChatSettings.videoMap[0].tag);
-  alert('✅ 프리 채팅 설정이 저장되었습니다.');
+  alert('프리 채팅 설정이 저장되었습니다.');
 }
 
 async function syncGithubH0Videos() {
   const repoStr = (settings.githubRepo || 'friedwolf2223-a11y/fairy-hdd').trim();
   const btn = document.getElementById('btn-scan-h0');
-  btn.disabled = true; btn.innerText = '⏳ 스캔 중...';
+  btn.disabled = true; btn.innerText = '스캔 중...';
   try {
     let treeData = null;
     for (const branch of ['main', 'master']) {
@@ -1954,9 +1955,9 @@ async function syncGithubH0Videos() {
       }
     });
     renderFreeVideoTagRows(currentRows);
-    alert(`✅ H-0 스캔 완료! 신규 ${added}개 영상이 추가되었습니다.`);
-  } catch (e) { alert('⚠️ H-0 스캔 오류: ' + e.message); }
-  finally { btn.disabled = false; btn.innerText = '🔄 H-0 폴더 스캔'; }
+    alert(`H-0 스캔 완료. 신규 ${added}개 영상이 추가되었습니다.`);
+  } catch (e) { alert('H-0 스캔 오류: ' + e.message); }
+  finally { btn.disabled = false; btn.innerText = 'H-0 스캔'; }
 }
 
 function clearFreeChatHistory() {
@@ -2000,9 +2001,9 @@ function playBackgroundVideoFile(fileName) {
 ============================================================ */
 async function syncGithubMusicLibrary() {
   const repoStr = (settings.githubRepo || '').trim();
-  if (!repoStr) { alert('먼저 [SYS ☰ -> 시스템 설정]에서 GitHub 저장소를 입력해 주세요.'); openSettings(); return; }
+  if (!repoStr) { alert('먼저 [SYS -> 시스템 설정]에서 GitHub 저장소를 입력해 주세요.'); openSettings(); return; }
   const btn = document.getElementById('github-sync-btn');
-  btn.disabled = true; btn.innerText = '⏳ 스캔 중...';
+  btn.disabled = true; btn.innerText = '스캔 중...';
   try {
     let treeData = null;
     for (const branch of ['main', 'master']) {
@@ -2020,7 +2021,7 @@ async function syncGithubMusicLibrary() {
     let newCount = 0; const analyzed = new Map();
     for (const item of mp3Files) {
       if (existingByFile.has(item.path)) analyzed.set(item.path, existingByFile.get(item.path));
-      else { newCount++; btn.innerText = `⏳ 분석(${newCount})...`; analyzed.set(item.path, await buildTrackMetadataFromUrl(item.path)); }
+      else { newCount++; btn.innerText = `분석(${newCount})...`; analyzed.set(item.path, await buildTrackMetadataFromUrl(item.path)); }
     }
 
     const updated = musicCollections.map(c => ({ ...c, tracks: c.tracks.filter(t => validSet.has(t.file)).map(t => analyzed.get(t.file) || t) }));
@@ -2040,9 +2041,9 @@ async function syncGithubMusicLibrary() {
       playQueue = musicCollections[0].tracks.map(t => ({ ...t, folderName: musicCollections[0].name }));
       queueIndex = 0; await loadCurrentQueueTrack(false);
     }
-    alert(`✅ 오디오 동기화 완료 (총 ${mp3Files.length}곡, 신규 ${newCount}곡)`);
-  } catch (e) { alert('⚠️ 동기화 오류: ' + e.message); }
-  finally { btn.disabled = false; btn.innerText = '🔄 동기화'; }
+    alert(`오디오 동기화 완료 (총 ${mp3Files.length}곡, 신규 ${newCount}곡)`);
+  } catch (e) { alert('동기화 오류: ' + e.message); }
+  finally { btn.disabled = false; btn.innerText = '동기화'; }
 }
 
 async function buildTrackMetadataFromUrl(filePath) {
@@ -2149,9 +2150,9 @@ let pickerSelectedIds = new Set();
 function openPlaylistTracksPicker() {
   if (currentDetailSmartTracks) return;
   const f = musicCollections[selectedFolderIndex]; if (!f) return;
-  if (!getAllUniqueTracks().length) return alert('먼저 [🔄 동기화]를 실행해 주세요.');
+  if (!getAllUniqueTracks().length) return alert('먼저 [동기화]를 실행해 주세요.');
   pickerSelectedIds = new Set(f.tracks.map(t => t.id));
-  document.getElementById('playlist-picker-title').innerText = `🎵 [${f.name}] 수록곡 편집`;
+  document.getElementById('playlist-picker-title').innerText = `PLAYLIST // ${f.name}`;
   document.getElementById('playlist-picker-search').value = '';
   renderPlaylistPickerList();
   document.getElementById('playlist-picker-modal').style.display = 'flex';
@@ -2227,19 +2228,19 @@ async function saveAndAutoFetchTrackMeta() {
   const nt = document.getElementById('edit-track-title').value.trim() || t.title;
   const na = document.getElementById('edit-track-artist').value.trim();
   const nm = document.getElementById('edit-track-mood').value;
-  const btn = document.getElementById('btn-auto-fetch-meta'); btn.disabled = true; btn.innerText = '🔍 검색 중...';
+  const btn = document.getElementById('btn-auto-fetch-meta'); btn.disabled = true; btn.innerText = '검색 중...';
   const art = await fetchItunesArtwork(na, nt) || t.art || '사진1.jpg';
   const lyr = await fetchLrclibLyrics(na, nt);
   musicCollections.forEach(f => f.tracks.forEach(x => { if (x.id === t.id) Object.assign(x, { title: nt, artist: na, mood: nm, art, lyrics: lyr.plainLyrics, syncedLyrics: lyr.syncedLyrics }); }));
   await saveCollectionsToStorage();
   playQueue[queueIndex] = { ...t, title: nt, artist: na, mood: nm, art, lyrics: lyr.plainLyrics, syncedLyrics: lyr.syncedLyrics };
   await loadCurrentQueueTrack(false);
-  btn.disabled = false; btn.innerText = '🔍 저장 + 커버·가사 검색'; closeEditTrackMetaModal();
+  btn.disabled = false; btn.innerText = '저장 + 커버·가사 검색'; closeEditTrackMetaModal();
 }
 
 function openFullLyricsModal() {
   const t = playQueue[queueIndex]; if (!t) return alert('재생 중인 트랙이 없습니다.');
-  document.getElementById('full-lyrics-title').innerText = `📜 ${t.title} ${t.artist ? '- '+t.artist : ''}`;
+  document.getElementById('full-lyrics-title').innerText = `LYRICS // ${t.title}${t.artist ? ' - '+t.artist : ''}`;
   const b = document.getElementById('full-lyrics-body'); b.innerHTML = '';
   if (t.syncedLyrics?.length) {
     t.syncedLyrics.forEach(l => {
@@ -2266,7 +2267,10 @@ async function initMusicSystem() {
       if (isCrossfade && rem <= 3.0 && rem > 0.15 && audio.duration > 10 && repeatMode !== 'one') { isCrossfadingOut = true; audio.volume = Math.max(0.15, rem / 3.0); }
       else if (!isCrossfadingOut && !FairyTtsEngine.isSpeaking && audio.volume < 1) audio.volume = 1;
       if (!document.hidden) {
-        document.getElementById('seek-bar').value = (audio.currentTime / audio.duration) * 100;
+        const pct = (audio.currentTime / audio.duration) * 100;
+        document.getElementById('seek-bar').value = pct;
+        const mpFill = document.getElementById('mp-progress-fill');
+        if (mpFill) mpFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
         document.getElementById('current-time-txt').innerText = formatTime(audio.currentTime);
         updateLiveSyncedLyrics(audio.currentTime);
       }
@@ -2353,7 +2357,7 @@ async function initMusicSystem() {
 }
 
 function applyEqPreset(p) { AudioDspEngine.currentPreset = p; if (p !== 'flat' || AudioDspEngine.connected) { AudioDspEngine.init(audio); AudioDspEngine.setPreset(p); } }
-function toggleCrossfadeMode() { isCrossfade = !isCrossfade; const b = document.getElementById('crossfade-toggle-btn'); b.innerText = isCrossfade ? '🌊 페이드: ON' : '🌊 페이드: OFF'; b.classList.toggle('active', isCrossfade); }
+function toggleCrossfadeMode() { isCrossfade = !isCrossfade; const b = document.getElementById('crossfade-toggle-btn'); b.innerText = isCrossfade ? 'FADE: ON' : 'FADE: OFF'; b.classList.toggle('active', isCrossfade); }
 function setSleepTimer(v) {
   if (sleepTimerId) { clearTimeout(sleepTimerId); sleepTimerId = null; }
   sleepAfterCurrentTrack = (v === 'track');
@@ -2364,15 +2368,15 @@ function setSleepTimer(v) {
 function updateLiveSyncedLyrics(ct) {
   const t = playQueue[queueIndex], p = document.getElementById('lyric-prev-txt'), c = document.getElementById('lyric-curr-txt'), n = document.getElementById('lyric-next-txt'), b = document.getElementById('mcb-lyric-txt');
   if (!t?.syncedLyrics?.length) {
-    c.innerText = t?.lyrics ? '♪ 일반 가사 보유 (터치해 보기)' : '♪ 싱크 가사 없음'; p.innerText = ''; n.innerText = '';
-    if (b && t) b.innerText = t.lyrics ? `♪ ${t.lyrics.split('\n')[0]}` : '♪ 가사 없음'; return;
+    c.innerText = t?.lyrics ? '일반 가사 보유 (터치해 보기)' : '싱크 가사 없음'; p.innerText = ''; n.innerText = '';
+    if (b && t) b.innerText = t.lyrics ? `${t.lyrics.split('\n')[0]}` : '가사 스트림 없음'; return;
   }
   const lines = t.syncedLyrics; let idx = -1;
   for (let i = 0; i < lines.length; i++) { if (ct >= lines[i].time) idx = i; else break; }
   p.innerText = idx > 0 ? lines[idx-1].text : '';
-  c.innerText = idx === -1 ? '♪ (전주 진행 중...)' : lines[idx].text;
+  c.innerText = idx === -1 ? '(전주 진행 중...)' : lines[idx].text;
   n.innerText = lines[idx+1]?.text || '';
-  if (b) b.innerText = `♪ ${idx === -1 ? (lines[0]?.text || '전주 중...') : lines[idx].text}`;
+  if (b) b.innerText = `${idx === -1 ? (lines[0]?.text || '전주 중...') : lines[idx].text}`;
 }
 
 function openMusicScreen() { document.getElementById('app').style.display = 'none'; document.getElementById('music-screen').style.display = 'flex'; renderLibraryView(); renderQueueView(); renderStatsView(); }
@@ -2400,7 +2404,7 @@ async function loadCurrentQueueTrack(autoPlay = false) {
   document.getElementById('current-track-artist').innerText = t.artist || '아티스트 미상';
   document.getElementById('np-folder-badge').innerText = t.folderName || '플레이리스트';
   document.getElementById('np-mood-badge').innerText = `#${t.mood || '감성/새벽'}`;
-  document.getElementById('np-playcount-badge').innerText = `▶ ${t.plays || 0}회`;
+  document.getElementById('np-playcount-badge').innerText = `PLAY ${t.plays || 0}`;
   document.getElementById('np-cover-img').src = t.art || '사진1.jpg';
   document.getElementById('mcb-cover-img').src = t.art || '사진1.jpg';
   document.getElementById('mcb-title-txt').innerText = `${t.title}${t.artist ? ' - '+t.artist : ''}`;
@@ -2439,25 +2443,31 @@ async function loadCurrentQueueTrack(autoPlay = false) {
 }
 
 function togglePlayPause() {
-  if (!playQueue.length) return alert('재생할 트랙이 없습니다. [🔄 동기화]를 실행해 주세요.');
+  if (!playQueue.length) return alert('재생할 트랙이 없습니다. [동기화]를 실행해 주세요.');
   if (audio.paused) { userWantsPlaying = true; if (AudioDspEngine.currentPreset !== 'flat') AudioDspEngine.init(audio); else AudioDspEngine.resumeIfConnected(); if (!audio.src || audio.src === window.location.href) return loadCurrentQueueTrack(true); audio.play().then(() => { updatePlayStateUI(true); NativeMediaBridge.syncState(true); }).catch(() => {}); }
   else { userWantsPlaying = false; audio.pause(); updatePlayStateUI(false); }
 }
 function updatePlayStateUI(p) {
-  document.getElementById('play-pause-btn').innerHTML = p ? `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>` : `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
-  document.getElementById('mcb-play-btn').innerText = p ? '⏸' : '▶';
-  document.getElementById('mp-play-btn').innerText = p ? '⏸' : '▶';
+  const playSvg = `<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>`;
+  const pauseSvg = `<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4.5v16H6V4zm7.5 0H18v16h-4.5V4z"/></svg>`;
+  const smPlay = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>`;
+  const smPause = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4.5v16H6V4zm7.5 0H18v16h-4.5V4z"/></svg>`;
+  document.getElementById('play-pause-btn').innerHTML = p ? pauseSvg : playSvg;
+  document.getElementById('mcb-play-btn').innerHTML = p ? smPause : smPlay;
+  document.getElementById('mp-play-btn').innerHTML = p ? smPause : smPlay;
+  const cas = document.getElementById('mp-cassette-svg');
+  if (cas) cas.classList.toggle('spinning', p);
   document.getElementById('mp-disc-img').classList.toggle('spinning', p);
   document.getElementById('turntable-vinyl').classList.toggle('spinning', p);
   document.getElementById('turntable-tonearm').classList.toggle('active', p);
   document.getElementById('header-music-btn').classList.toggle('playing', p);
-  document.getElementById('header-music-status').innerText = p ? '♫ ON' : '♫ OFF';
+  document.getElementById('header-music-status').innerText = p ? 'ON' : 'OFF';
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = p ? 'playing' : 'paused';
 }
 function playNextTrack() { if (!playQueue.length) return; queueIndex = (isShuffle && playQueue.length > 1) ? Math.floor(Math.random()*playQueue.length) : (queueIndex+1)%playQueue.length; loadCurrentQueueTrack(true); }
 function playPrevTrack() { if (!playQueue.length) return; if (audio.currentTime > 3) { audio.currentTime = 0; return; } queueIndex = (queueIndex-1+playQueue.length)%playQueue.length; loadCurrentQueueTrack(true); }
-function toggleShuffleMode() { isShuffle = !isShuffle; const b = document.getElementById('shuffle-mode-btn'); b.innerText = isShuffle ? '🔀 ON' : '🔀 OFF'; b.classList.toggle('active', isShuffle); }
-function toggleRepeatMode() { const b = document.getElementById('repeat-mode-btn'); repeatMode = repeatMode==='all'?'one':(repeatMode==='one'?'none':'all'); b.innerText = repeatMode==='one'?'🔂 1곡':(repeatMode==='none'?'➡️ 순차':'🔁 ALL'); b.classList.toggle('active', repeatMode!=='none'); }
+function toggleShuffleMode() { isShuffle = !isShuffle; const b = document.getElementById('shuffle-mode-btn'); b.innerText = isShuffle ? 'SHUF ON' : 'SHUF OFF'; b.classList.toggle('active', isShuffle); }
+function toggleRepeatMode() { const b = document.getElementById('repeat-mode-btn'); repeatMode = repeatMode==='all'?'one':(repeatMode==='one'?'none':'all'); b.innerText = repeatMode==='one'?'ONE':(repeatMode==='none'?'SEQ':'ALL'); b.classList.toggle('active', repeatMode!=='none'); }
 function formatTime(s) { return isNaN(s) ? '0:00' : `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`; }
 function handleSeekInput() { isSeeking = true; if (audio.duration) document.getElementById('current-time-txt').innerText = formatTime((document.getElementById('seek-bar').value/100)*audio.duration); }
 function handleSeekChange() { if (audio.duration) audio.currentTime = (document.getElementById('seek-bar').value/100)*audio.duration; isSeeking = false; }
@@ -2483,12 +2493,24 @@ function startVisualizerLoop() {
   (function draw() {
     requestAnimationFrame(draw);
     if (document.hidden || document.getElementById('music-screen').style.display !== 'flex') return;
-    ctx.clearRect(0, 0, cv.width, cv.height); ph += 0.14;
-    const bars = 34, bw = (cv.width/bars) - 3;
-    for (let i = 0; i < bars; i++) {
-      const v = (audio && !audio.paused) ? 6 + Math.abs(Math.sin(ph + i*0.45)*Math.cos(ph*0.7 - i*0.2))*(cv.height-10) : 3;
-      ctx.fillStyle = i%3===0 ? uiTheme.lime : (i%2===0 ? uiTheme.cyan : '#3B82F6');
-      ctx.fillRect(i*(bw+3)+2, cv.height-v, bw, v);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const isPlaying = !!(audio && !audio.paused);
+    ph += isPlaying ? 0.15 : 0.035;
+    const cols = 30, gapX = 3, gapY = 2, segH = 4, maxRows = Math.floor((cv.height - 2) / (segH + gapY));
+    const colW = (cv.width - gapX * (cols + 1)) / cols;
+    for (let i = 0; i < cols; i++) {
+      const wave = isPlaying
+        ? (0.28 + 0.72 * Math.abs(Math.sin(ph + i * 0.42) * Math.cos(ph * 0.65 - i * 0.18)))
+        : (0.16 + 0.14 * Math.abs(Math.sin(ph + i * 0.32)));
+      const activeRows = Math.max(1, Math.min(maxRows, Math.round(wave * maxRows)));
+      const x = gapX + i * (colW + gapX);
+      for (let r = 0; r < activeRows; r++) {
+        const y = cv.height - 2 - (r + 1) * segH - r * gapY;
+        ctx.fillStyle = i < Math.floor(cols * 0.56)
+          ? (r >= maxRows - 1 ? '#F4F5F0' : uiTheme.lime)
+          : (r >= maxRows - 1 ? '#F4F5F0' : uiTheme.cyan);
+        ctx.fillRect(x, y, colW, segH);
+      }
     }
   })();
 }
@@ -2516,9 +2538,9 @@ function switchLibrarySubMode(m) {
 function getSmartPlaylists() {
   const all = getAllUniqueTracks();
   return [
-    { key: 'top10', name: '★ 최애곡 TOP 10 (자동)', tracks: [...all].filter(t => t.plays > 0).sort((a,b) => b.plays - a.plays).slice(0, 10) },
-    { key: 'recent', name: '✦ 최근 동기화 트랙 (자동)', tracks: [...all].sort((a,b) => (b.addedAt||b.id)-(a.addedAt||a.id)).slice(0, 12) },
-    { key: 'unplayed', name: '◈ 미청취 아카이브 (자동)', tracks: all.filter(t => !(t.plays > 0)) }
+    { key: 'top10', name: 'TOP 10 최애곡 (자동)', tracks: [...all].filter(t => t.plays > 0).sort((a,b) => b.plays - a.plays).slice(0, 10) },
+    { key: 'recent', name: '최근 동기화 트랙 (자동)', tracks: [...all].sort((a,b) => (b.addedAt||b.id)-(a.addedAt||a.id)).slice(0, 12) },
+    { key: 'unplayed', name: '미청취 아카이브 (자동)', tracks: all.filter(t => !(t.plays > 0)) }
   ];
 }
 function renderLibraryView() {
@@ -2531,10 +2553,10 @@ function renderFoldersGrid() {
   document.getElementById('folder-tracks-container').style.display = 'none';
   const c = document.getElementById('folders-list-container'); c.style.display = 'flex'; c.innerHTML = '';
   getSmartPlaylists().forEach(sp => {
-    c.innerHTML += `<div class="folder-card smart-folder"><div style="display:flex; align-items:center; gap:10px; flex:1; cursor:pointer;" onclick="openSmartFolderDetail('${sp.key}')"><div style="width:44px; height:44px; border-radius:6px; background:#090B10; border:1.5px solid var(--cyan); display:flex; align-items:center; justify-content:center;">⚡</div><div><div style="font-weight:800; font-size:0.88rem; color:var(--cyan);">${sp.name}</div><div style="font-size:0.72rem; color:#94A3B8;">수록곡 ${sp.tracks.length}곡</div></div></div><button class="mini-action-btn" onclick="playSmartFolder('${sp.key}')" style="border-color:var(--lime); color:var(--lime);">▶ 재생</button></div>`;
+    c.innerHTML += `<div class="folder-card smart-folder"><div style="display:flex; align-items:center; gap:10px; flex:1; cursor:pointer;" onclick="openSmartFolderDetail('${sp.key}')"><div style="width:44px; height:44px; background:#0C0E14; border:2px solid var(--cyan); display:flex; align-items:center; justify-content:center; color:var(--cyan); flex-shrink:0;"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg></div><div><div style="font-weight:800; font-size:0.86rem; color:var(--cyan);">${sp.name}</div><div style="font-size:0.7rem; color:#8E99AD; font-family:var(--font-mono);">${sp.tracks.length} TRACKS</div></div></div><button class="mini-action-btn" onclick="playSmartFolder('${sp.key}')" style="border-color:var(--lime); color:var(--lime);">재생</button></div>`;
   });
   musicCollections.forEach((f, idx) => {
-    c.innerHTML += `<div class="folder-card"><div style="display:flex; align-items:center; gap:10px; flex:1; cursor:pointer;" onclick="openFolderDetail(${idx})"><img class="folder-thumb" src="${f.cover||'사진1.jpg'}"><div><div style="font-weight:900; font-size:0.9rem;">${f.name}</div><div style="font-size:0.72rem; color:var(--lime);">수록곡 ${f.tracks.length}곡</div></div></div><button class="mini-action-btn" onclick="playEntireFolder(${idx})" style="border-color:var(--cyan); color:var(--cyan);">▶ 재생</button></div>`;
+    c.innerHTML += `<div class="folder-card"><div style="display:flex; align-items:center; gap:10px; flex:1; cursor:pointer;" onclick="openFolderDetail(${idx})"><img class="folder-thumb" src="${f.cover||'사진1.jpg'}"><div><div style="font-weight:900; font-size:0.88rem;">${f.name}</div><div style="font-size:0.7rem; color:var(--lime); font-family:var(--font-mono);">${f.tracks.length} TRACKS</div></div></div><button class="mini-action-btn" onclick="playEntireFolder(${idx})" style="border-color:var(--cyan); color:var(--cyan);">재생</button></div>`;
   });
 }
 function openFolderDetail(i) { selectedFolderIndex = i; currentDetailSmartTracks = null; isFolderDetailOpen = true; renderFolderDetailTracks(); }
@@ -2552,14 +2574,14 @@ function renderFolderDetailTracks() {
   document.getElementById('folders-top-bar').style.display = 'none';
   document.getElementById('folders-list-container').style.display = 'none';
   document.getElementById('folder-detail-header').style.display = 'flex';
-  document.getElementById('folder-detail-title').innerText = `📁 ${folder.name} (${folder.tracks.length}곡)`;
+  document.getElementById('folder-detail-title').innerText = `${folder.name} (${folder.tracks.length}곡)`;
   ['btn-folder-edit-tracks','btn-folder-rename','btn-folder-cover','btn-folder-delete'].forEach(id => document.getElementById(id).style.display = isSmart ? 'none' : 'inline-block');
   const c = document.getElementById('folder-tracks-container'); c.style.display = 'flex'; c.innerHTML = '';
   if (!folder.tracks.length) { c.innerHTML = '<div style="color:#64748B; font-size:0.8rem; text-align:center; padding:24px 0;">수록곡이 없습니다.</div>'; return; }
   const curId = playQueue[queueIndex]?.id;
   folder.tracks.forEach((t, idx) => {
     const d = document.createElement('div'); d.className = `track-card ${t.id===curId?'playing':''}`; d.dataset.index = idx;
-    d.innerHTML = `${!isSmart?'<span class="drag-handle">☰</span>':''}<img class="track-thumb" src="${t.art||folder.cover||'사진1.jpg'}"><div class="track-info-col" onclick="playDetailTrackAt(${idx})"><div class="track-name-txt">${t.title}</div><div class="track-sub-txt">${t.artist||'미상'}</div></div><button class="mini-action-btn" onclick="enqueueTrackNext(${t.id})">+대기열</button>${!isSmart?`<button onclick="removeTrackFromFolder(${selectedFolderIndex},${idx})" style="background:none; border:none; color:var(--danger); font-weight:900; cursor:pointer; padding:2px 4px;">✕</button>`:''}`;
+    d.innerHTML = `${!isSmart?'<span class="drag-handle" aria-label="순서 이동"><svg width="13" height="13" viewBox="0 0 14 14" fill="currentColor"><rect x="1" y="2.2" width="12" height="1.8"/><rect x="1" y="6.1" width="12" height="1.8"/><rect x="1" y="10" width="12" height="1.8"/></svg></span>':''}<img class="track-thumb" src="${t.art||folder.cover||'사진1.jpg'}"><div class="track-info-col" onclick="playDetailTrackAt(${idx})"><div class="track-name-txt">${t.title}</div><div class="track-sub-txt">${t.artist||'미상'}</div></div><button class="mini-action-btn" onclick="enqueueTrackNext(${t.id})">+대기열</button>${!isSmart?`<button onclick="removeTrackFromFolder(${selectedFolderIndex},${idx})" style="background:none; border:none; color:var(--danger); font-weight:900; cursor:pointer; padding:2px 4px;">✕</button>`:''}`;
     c.appendChild(d);
   });
   if (!isSmart) attachLongPressReorder(c, () => musicCollections[selectedFolderIndex].tracks, async r => { musicCollections[selectedFolderIndex].tracks = r; await saveCollectionsToStorage(); renderFolderDetailTracks(); });
@@ -2602,13 +2624,13 @@ function renderAllTracksFiltered() {
   window._currentFilteredTracks = tracks;
 }
 function playFilteredListAt(i) { if (!window._currentFilteredTracks) return; playQueue = window._currentFilteredTracks.map(t => ({ ...t })); queueIndex = i; loadCurrentQueueTrack(true); switchMusicTab('now'); }
-function enqueueTrackNext(id) { const t = getSyncedTrackById(id); if (!t) return; playQueue.splice(playQueue.length ? queueIndex+1 : 0, 0, { ...t }); TrackBlobCache.prefetch(t.file); if (playQueue.length===1) loadCurrentQueueTrack(true); renderQueueView(); alert(`📑 [${t.title}] 대기열 추가 완료`); }
+function enqueueTrackNext(id) { const t = getSyncedTrackById(id); if (!t) return; playQueue.splice(playQueue.length ? queueIndex+1 : 0, 0, { ...t }); TrackBlobCache.prefetch(t.file); if (playQueue.length===1) loadCurrentQueueTrack(true); renderQueueView(); alert(`[${t.title}] 대기열 추가 완료`); }
 function renderQueueView() {
   const c = document.getElementById('queue-list-container'); document.getElementById('queue-count-txt').innerText = playQueue.length; c.innerHTML = '';
   if (!playQueue.length) { c.innerHTML = '<div style="color:#64748B; font-size:0.8rem; text-align:center; padding:24px 0;">대기열이 비어 있습니다.</div>'; return; }
   playQueue.forEach((t, idx) => {
     const isCur = idx === queueIndex, d = document.createElement('div'); d.className = `track-card ${isCur?'playing':''}`; d.dataset.index = idx;
-    d.innerHTML = `<span class="drag-handle">☰</span><span style="font-size:0.74rem; font-family:monospace; color:${isCur?'var(--lime)':'#64748B'}; width:18px;">${isCur?'▶':idx+1}</span><div class="track-info-col" onclick="queueIndex=${idx}; loadCurrentQueueTrack(true);"><div class="track-name-txt">${t.title}</div><div class="track-sub-txt">${t.artist||t.folderName||''}</div></div><button onclick="removeFromQueue(${idx})" style="background:none; border:none; color:var(--danger); font-weight:900; cursor:pointer; padding:2px 4px;">✕</button>`;
+    d.innerHTML = `<span class="drag-handle" aria-label="순서 이동"><svg width="13" height="13" viewBox="0 0 14 14" fill="currentColor"><rect x="1" y="2.2" width="12" height="1.8"/><rect x="1" y="6.1" width="12" height="1.8"/><rect x="1" y="10" width="12" height="1.8"/></svg></span><span style="font-size:0.7rem; font-family:var(--font-mono); font-weight:700; color:${isCur?'var(--lime)':'#64748B'}; width:20px; text-align:center;">${isCur?'NOW':String(idx+1).padStart(2,'0')}</span><div class="track-info-col" onclick="queueIndex=${idx}; loadCurrentQueueTrack(true);"><div class="track-name-txt">${t.title}</div><div class="track-sub-txt">${t.artist||t.folderName||''}</div></div><button onclick="removeFromQueue(${idx})" style="background:none; border:none; color:var(--danger); font-weight:900; cursor:pointer; padding:2px 4px;">✕</button>`;
     c.appendChild(d);
   });
   attachLongPressReorder(c, () => playQueue, r => { const cur = playQueue[queueIndex]; playQueue = r; if (cur) { const ni = playQueue.findIndex(x => x === cur || x.id === cur.id); if (ni !== -1) queueIndex = ni; } renderQueueView(); });
@@ -2618,7 +2640,7 @@ function resetQueueToCurrentFolder() { const f = musicCollections[selectedFolder
 
 function getSyncedTrackById(id) { for (const f of musicCollections) { const x = f.tracks.find(t => t.id === id); if (x) return { ...x, folderName: f.name }; } return null; }
 function updateTrackProperty(id, k, v) { musicCollections.forEach(f => f.tracks.forEach(t => { if (t.id === id) t[k] = v; })); saveCollectionsToStorage(); }
-function incrementTrackPlayCount(id) { musicCollections.forEach(f => f.tracks.forEach(t => { if (t.id === id) t.plays = (t.plays||0)+1; })); statsDirty = true; const c = getSyncedTrackById(id); if (c) document.getElementById('np-playcount-badge').innerText = `▶ ${c.plays}회`; }
+function incrementTrackPlayCount(id) { musicCollections.forEach(f => f.tracks.forEach(t => { if (t.id === id) t.plays = (t.plays||0)+1; })); statsDirty = true; const c = getSyncedTrackById(id); if (c) document.getElementById('np-playcount-badge').innerText = `PLAY ${c.plays}`; }
 function addListeningSeconds(id, s) { musicCollections.forEach(f => f.tracks.forEach(t => { if (t.id === id) t.seconds = (t.seconds||0)+s; })); statsDirty = true; }
 function renderStatsView() {
   const tracks = getAllUniqueTracks(); let tp = 0, ts = 0;
@@ -2666,7 +2688,7 @@ function switchChatRoom(room) {
 
 function triggerMusicChatAction(type) {
   if (type === 'dj') {
-    if (!getAllUniqueTracks().length) return alert('먼저 오디오 데크에서 [🔄 동기화]로 음원을 불러와 주세요.');
+    if (!getAllUniqueTracks().length) return alert('먼저 오디오 데크에서 [동기화]로 음원을 불러와 주세요.');
     document.getElementById('user-input').value = '지금 시간대와 분위기에 어울리는 곡 3~5개 추천해서 대기열에 추가하고 틀어줘.';
     sendMessage();
     return;
@@ -2718,7 +2740,7 @@ function renderChatRoom() {
     const welcomes = {
       daily: `[감정:기본] *H.D.D. 통합 메인 터미널이 활성화된다.* "접속을 환영합니다, 마스터. 일반 대화는 물론 일정(의뢰) 등록·완료 및 정각 로컬 알림까지 이곳 터미널에서 일괄 처리해 드립니다."`,
       music: `[감정:기본] *Random Play 오디오 데크 및 AI DJ 모듈을 동기화한다.* "오디오 라운지입니다. 원하는 분위기나 노래를 말씀하시면 대기열에 추가해 재생해 드리며, 현재 곡의 가사 번역·분석도 가능합니다."`,
-      free: `[감정:${firstFreeTag}] *보안 격리 채널 H-0이 열렸다.* "프리 채팅 모드입니다, 마스터. 상단 [⚙️ 프리 설정]에서 전용 프롬프트와 H-0 배경 영상 감정 태그를 자유롭게 구성하십시오."`
+      free: `[감정:${firstFreeTag}] *보안 격리 채널 H-0이 열렸다.* "프리 채팅 모드입니다, 마스터. 상단 [설정]에서 전용 프롬프트와 H-0 배경 영상 감정 태그를 자유롭게 구성하십시오."`
     };
     box.appendChild(renderMessage('ai', welcomes[currentRoom] || welcomes.daily));
   } else {
@@ -2734,15 +2756,15 @@ function executeAiScheduleActions(rawText) {
     if (cmd === 'ADD' && p.length >= 5) {
       schedules.push({ id: Date.now()+Math.floor(Math.random()*1000), date: p[1], time: p[2], category: p[3]||'의뢰', title: p[4], repeat: ['none','daily','weekdays','weekly'].includes(p[5])?p[5]:'none', isDday: false, done: false, lastCompletedDate: '' });
       schedules.sort((a,b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
-      changed = true; logs.push(`⚡ 의뢰 & 알림 등록: [${p[3]}] ${p[1]} ${p[2]} ${p[4]}`);
+      changed = true; logs.push(`QUEST ADD // [${p[3]}] ${p[1]} ${p[2]} ${p[4]}`);
     } else if (cmd === 'DONE' && p[1]) {
       const kw = p[1].toLowerCase(), td = getTodayDateStr(); let ft = '';
       schedules = schedules.map(i => { if (!ft && i.title.toLowerCase().includes(kw)) { ft = i.title; return (i.repeat && i.repeat!=='none') ? { ...i, lastCompletedDate: td } : { ...i, done: true }; } return i; });
-      if (ft) { changed = true; logs.push(`✅ 의뢰 완료: ${ft}`); }
+      if (ft) { changed = true; logs.push(`QUEST DONE // ${ft}`); }
     } else if (cmd === 'DELETE' && p[1]) {
       const kw = p[1].toLowerCase(); let rt = '';
       schedules = schedules.filter(i => { if (!rt && i.title.toLowerCase().includes(kw)) { rt = i.title; return false; } return true; });
-      if (rt) { changed = true; logs.push(`🗑️ 의뢰 삭제: ${rt}`); }
+      if (rt) { changed = true; logs.push(`QUEST DEL // ${rt}`); }
     }
   }
   if (changed) { saveSchedules(); renderMiniCalendar(); updateQuestBanner(); }
@@ -2779,7 +2801,7 @@ function executeAiMusicActions(rawText) {
         const tr = resolveTrackByIdOrKeyword(tok);
         if (tr && !seenIds.has(tr.id)) {
           seenIds.add(tr.id);
-          picked.push({ ...tr, folderName: '🎧 FAIRY AI DJ' });
+          picked.push({ ...tr, folderName: 'FAIRY AI DJ' });
         }
       }
       if (picked.length > 0) {
@@ -2788,7 +2810,7 @@ function executeAiMusicActions(rawText) {
           playQueue = picked;
           queueIndex = 0;
           loadCurrentQueueTrack(true);
-          logs.push(`▶ AI DJ 선곡 재생 (${picked.length}곡): ${titlesPreview}`);
+          logs.push(`DJ PLAY // (${picked.length}곡) ${titlesPreview}`);
         } else {
           const wasEmpty = playQueue.length === 0;
           const insertAt = wasEmpty ? 0 : queueIndex + 1;
@@ -2800,21 +2822,21 @@ function executeAiMusicActions(rawText) {
           } else {
             TrackBlobCache.prefetch(picked[0].file);
           }
-          logs.push(`🎧 AI DJ 대기열 추가 (${picked.length}곡): ${titlesPreview}`);
+          logs.push(`DJ QUEUE // (${picked.length}곡) ${titlesPreview}`);
         }
       }
     } else if (cmd === 'NEXT') {
       playNextTrack();
-      logs.push('⏭️ 다음 트랙으로 이동');
+      logs.push('AUDIO // 다음 트랙으로 이동');
     } else if (cmd === 'PREV') {
       playPrevTrack();
-      logs.push('⏮️ 이전 트랙으로 이동');
+      logs.push('AUDIO // 이전 트랙으로 이동');
     } else if (cmd === 'PAUSE') {
       if (audio && !audio.paused) togglePlayPause();
-      logs.push('⏸️ 오디오 일시정지');
+      logs.push('AUDIO // 일시정지');
     } else if (cmd === 'RESUME') {
       if (audio && audio.paused) togglePlayPause();
-      logs.push('▶️ 오디오 재생 재개');
+      logs.push('AUDIO // 재생 재개');
     }
   }
   return logs;
@@ -2828,7 +2850,7 @@ function renderMessage(role, text) {
     const isTest = (info[2] || '').trim() === 'TEST';
     const g = document.createElement('div');
     g.className = 'msg-group user-group';
-    g.innerHTML = `<div class="focus-action-chip">🛡️ ${isTest ? '[테스트] ' : ''}[${appLabel}] 실행 감지 → 터미널 복귀</div>`;
+    g.innerHTML = `<div class="focus-action-chip">FOCUS LOCK // ${isTest ? '[TEST] ' : ''}[${appLabel}] 실행 차단 → 복귀</div>`;
     return g;
   }
   const g = document.createElement('div'); g.className = `msg-group ${role}-group`;
@@ -2924,7 +2946,7 @@ async function playAiMessageSequence(fullText, actionLogs = []) {
 async function sendMessage() {
   const inp = document.getElementById('user-input'), btn = document.getElementById('send-btn'), text = inp.value.trim();
   if (!text) return;
-  if (!settings.apiKey) { alert('[SYS ☰ -> 시스템 설정]에서 API 키를 입력해 주십시오.'); openSettings(); return; }
+  if (!settings.apiKey) { alert('[SYS -> 시스템 설정]에서 API 키를 입력해 주십시오.'); openSettings(); return; }
 
   const box = document.getElementById('chat-box');
   box.appendChild(renderMessage('user', text)); box.scrollTop = box.scrollHeight;
@@ -3057,16 +3079,17 @@ function updateQuestBanner() {
   }
   if (focusBtn) {
     focusBtn.classList.remove('focus-on', 'focus-cleared');
+    const focusTxt = document.getElementById('banner-focus-text');
     if (focusSettings.enabled) {
       if (rem > 0 || !focusSettings.autoReleaseWhenDone) {
         focusBtn.classList.add('focus-on');
-        focusBtn.innerText = '🔒 집중ON';
+        if (focusTxt) focusTxt.innerText = '집중ON';
       } else {
         focusBtn.classList.add('focus-cleared');
-        focusBtn.innerText = '🔓 완수해제';
+        if (focusTxt) focusTxt.innerText = '해제됨';
       }
     } else {
-      focusBtn.innerText = '🛡️ 집중';
+      if (focusTxt) focusTxt.innerText = '집중';
     }
   }
   if (el) {
@@ -3074,9 +3097,9 @@ function updateQuestBanner() {
     if (dd) txt += ` · [${calcDdayBadge(dd.date)} ${dd.title}]`;
     if (focusSettings.enabled && activeUnlocks.length > 0) {
       const [uPkg, uUntil] = activeUnlocks[0];
-      txt += ` · ⏳${FairyFocusEngine.getAppLabel(uPkg)} ${formatRemainingMs(Number(uUntil) - now)}`;
+      txt += ` // ${FairyFocusEngine.getAppLabel(uPkg)} ${formatRemainingMs(Number(uUntil) - now)}`;
     } else if (focusSettings.enabled && (rem > 0 || !focusSettings.autoReleaseWhenDone)) {
-      txt += ` · 차단 ${focusSettings.blockedPackages.length}개`;
+      txt += ` // LOCK ${focusSettings.blockedPackages.length}`;
     }
     el.innerText = txt;
   }
@@ -3129,7 +3152,7 @@ function renderScheduleList() {
   const rep = { daily: '매일', weekdays: '평일', weekly: '매주' };
   view.forEach(item => {
     const done = isTaskDoneOnDate(item, chk);
-    el.innerHTML += `<div class="schedule-item ${done?'done':''}"><div style="display:flex; align-items:center; gap:8px;"><input type="checkbox" ${done?'checked':''} onchange="toggleSchedule(${item.id})" style="width:16px; height:16px; accent-color:var(--lime);"><div><div>${item.isDday?`<span class="dday-tag">${calcDdayBadge(item.date)}</span>`:''}<span class="sched-tag">${item.category}</span><span style="font-size:0.72rem; color:var(--lime); font-family:monospace;">${item.date}</span> <span style="font-size:0.72rem; color:var(--cyan); font-family:monospace;">${item.time}</span>${item.repeat&&item.repeat!=='none'?`<span class="repeat-tag">🔁 ${rep[item.repeat]}</span>`:''}</div><div class="sched-text" style="font-size:0.84rem; margin-top:3px; font-weight:700;">${item.title}</div></div></div><button onclick="deleteSchedule(${item.id})" style="background:none; border:none; color:var(--danger); font-weight:900; cursor:pointer; padding:4px;">✕</button></div>`;
+    el.innerHTML += `<div class="schedule-item ${done?'done':''}"><div style="display:flex; align-items:center; gap:8px;"><input type="checkbox" ${done?'checked':''} onchange="toggleSchedule(${item.id})" style="width:16px; height:16px; accent-color:var(--lime);"><div><div>${item.isDday?`<span class="dday-tag">${calcDdayBadge(item.date)}</span>`:''}<span class="sched-tag">${item.category}</span><span style="font-size:0.72rem; color:var(--lime); font-family:monospace;">${item.date}</span> <span style="font-size:0.72rem; color:var(--cyan); font-family:monospace;">${item.time}</span>${item.repeat&&item.repeat!=='none'?`<span class="repeat-tag">RPT:${rep[item.repeat]}</span>`:''}</div><div class="sched-text" style="font-size:0.84rem; margin-top:3px; font-weight:700;">${item.title}</div></div></div><button onclick="deleteSchedule(${item.id})" style="background:none; border:none; color:var(--orange); font-weight:900; cursor:pointer; padding:4px;">✕</button></div>`;
   });
 }
 function openSchedule() { NativeAlarmEngine.updateStatusBadge(); renderMiniCalendar(); renderScheduleList(); document.getElementById('schedule-modal').style.display = 'flex'; }
@@ -3159,7 +3182,7 @@ function openFullscreenPromptEditor(target = 'main') {
   fullscreenPromptTarget = target;
   const isFree = target === 'free';
   const titleEl = document.getElementById('fullscreen-prompt-title');
-  if (titleEl) titleEl.innerText = isFree ? '📝 프리 채팅 프롬프트 전체 편집' : '📝 메인 프롬프트 전체 편집';
+  if (titleEl) titleEl.innerText = isFree ? 'PROMPT EDITOR // 프리 채팅' : 'PROMPT EDITOR // 메인';
   const srcEl = document.getElementById(isFree ? 'free-setting-prompt' : 'setting-prompt');
   document.getElementById('fullscreen-prompt-textarea').value = srcEl ? srcEl.value : '';
   document.getElementById('fullscreen-prompt-modal').style.display = 'flex';
@@ -3178,10 +3201,10 @@ function resetPromptToDefaultInEditor() {
 }
 
 function exportData() {
-  const payload = { version: 56, settings, uiTheme, freeChatSettings, freePlugins, focusSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
+  const payload = { version: 57, settings, uiTheme, freeChatSettings, freePlugins, focusSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
   try {
     const b64 = btoa(encodeURIComponent(JSON.stringify(payload)).replace(/%([0-9A-F]{2})/g, (m, p1) => String.fromCharCode('0x'+p1)));
-    navigator.clipboard.writeText(b64).then(() => alert('✅ 전체 백업 코드가 복사되었습니다.')).catch(() => prompt('백업 코드:', b64));
+    navigator.clipboard.writeText(b64).then(() => alert('전체 백업 코드가 복사되었습니다.')).catch(() => prompt('백업 코드:', b64));
   } catch (e) { alert('백업 실패: ' + e.message); }
 }
 async function importData() {
@@ -3203,8 +3226,8 @@ async function importData() {
     localStorage.setItem(STORAGE_KEY_FREE_CHAT, JSON.stringify(freeChatHistory));
     localStorage.setItem(STORAGE_KEY_SCHEDULES, JSON.stringify(schedules));
     await saveCollectionsToStorage();
-    loadSettings(); renderFreePluginSelectors(); renderChatRoom(); updateQuestBanner(); NativeAlarmEngine.syncSchedules(schedules, false); closeSettings(); alert('🎉 복원 완료!');
-  } catch (e) { alert('⚠️ 올바른 백업 코드가 아닙니다.'); }
+    loadSettings(); renderFreePluginSelectors(); renderChatRoom(); updateQuestBanner(); NativeAlarmEngine.syncSchedules(schedules, false); closeSettings(); alert('복원이 완료되었습니다.');
+  } catch (e) { alert('올바른 백업 코드가 아닙니다.'); }
 }
 
 function toggleCleanMode() { document.body.classList.toggle('clean-mode'); }

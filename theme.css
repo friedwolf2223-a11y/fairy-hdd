@@ -1,29 +1,38 @@
 /* ============================================================
    FAIRY H.D.D. - 테마 & 디자인 변수 파일 (UI 커스텀 전용)
-   이 파일의 값만 수정하거나, 앱 내 [SYS ☰ -> UI 스튜디오]에서
-   실시간으로 색깔·글자크기·투명도를 변경할 수 있습니다.
+   컨셉: ZZZ × Persona 5 / P3R Street Industrial
+   앱 내 [SYS -> UI 스튜디오]에서 실시간으로 변경할 수 있습니다.
 ============================================================ */
 
 :root {
-  /* 핵심 포인트 컬러 */
-  --lime: #D8FA00;
-  --cyan: #00F0FF;
+  /* 핵심 인더스트리얼 컬러 */
+  --lime: #D2FF00;
+  --cyan: #00E5FF;
+  --orange: #FF4E00;
   --pink: #FF2E93;
-  --danger: #FF3B5C;
-  --dark: #0B0D12;
+  --danger: #FF3B30;
+  --dark: #0C0E14;
+  --surface: #141720;
+  --surface-2: #1D212D;
+  --paper: #F4F5F0;
+  --ink: #0C0E14;
 
-  /* 말풍선 디자인 */
-  --ai-bubble-rgb: 14, 19, 29;
-  --bubble-opacity: 0.92;
-  --ai-bubble-text: #F2F6FA;
-  --user-bubble-bg: #D8FA00;
-  --user-bubble-text: #090B0E;
+  /* 말풍선 디자인 (기본: ZZZ 오프화이트 포스터 카드 × 애시드 라임) */
+  --ai-bubble-rgb: 244, 245, 240;
+  --bubble-opacity: 0.96;
+  --ai-bubble-text: #0C0E14;
+  --user-bubble-bg: #D2FF00;
+  --user-bubble-text: #0C0E14;
 
-  /* 크기 및 효과 */
-  --bubble-radius: 6px;
-  --avatar-radius: 6px;
+  /* 비율 · 효과 · 타이포그래피 */
+  --bubble-radius: 2px;
+  --avatar-radius: 3px;
   --chat-font-size: 14.5px;
-  --panel-blur: 12px;
-  --bg-dim: 0.35;
-  --scanline-opacity: 1;
+  --panel-blur: 10px;
+  --bg-dim: 0.22;
+  --scanline-opacity: 0.45;
+
+  --font-ko: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Noto Sans KR", sans-serif;
+  --font-display: "Chakra Petch", "Pretendard Variable", "Pretendard", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
