@@ -1142,6 +1142,7 @@ const mainActivityJava = `package com.fairy.hdd;
 import android.content.Intent;
 import android.os.Bundle;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -1154,6 +1155,36 @@ public class MainActivity extends BridgeActivity {
             WebView webView = getBridge().getWebView();
             webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
         }
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() == null || getBridge().getWebView() == null) {
+                    finish();
+                    return;
+                }
+                final WebView webView = getBridge().getWebView();
+                webView.evaluateJavascript(
+                        "(function(){ return (window.__fairyHandleBackButton) ? window.__fairyHandleBackButton(true) : 'fallback'; })()",
+                        value -> {
+                            if ("\\"exit\\"".equals(value)) {
+                                if (FairyMediaService.isCurrentlyPlaying()) {
+                                    moveTaskToBack(true);
+                                } else {
+                                    finish();
+                                }
+                            } else if ("\\"handled\\"".equals(value)) {
+                                // Handled by JS layer stack or exit confirmation toast
+                            } else {
+                                if (webView.canGoBack()) {
+                                    webView.goBack();
+                                } else {
+                                    finish();
+                                }
+                            }
+                        }
+                );
+            }
+        });
         handleFocusIntent(getIntent());
     }
 
