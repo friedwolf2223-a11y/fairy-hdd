@@ -384,3 +384,15 @@ body.clean-mode .bg-gradient-overlay { opacity: 0.05; }
 @keyframes pulseDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 @keyframes blinkDots { 0%, 20% { opacity: 0.2; } 50% { opacity: 1; } 100% { opacity: 0.2; } }
 .thinking-dots { animation: blinkDots 1.2s infinite; font-weight: 900; color: var(--lime); }
+
+/* 프리 채팅 플러그인 바 & 빠른 교체 셀렉트 */
+.free-plugin-box {
+  background: #140B16; border: 1.5px solid var(--pink); border-radius: 5px;
+  padding: 9px; display: flex; flex-direction: column; gap: 7px;
+}
+.free-plugin-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.free-quick-select {
+  background: #090B10; color: #FF85C0; border: 1px solid var(--pink);
+  border-radius: 3px; font-size: 0.72rem; font-weight: 800; padding: 3px 6px;
+  max-width: 130px; outline: none; cursor: pointer;
+}

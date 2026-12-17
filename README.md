@@ -1,20 +1,20 @@
-# FAIRY // H.D.D. AI 비서 앱 (완성 패키지)
+# FAIRY // H.D.D. AI 비서 앱 (v55 통합 업데이트)
 
-## 1. 포함된 파일 구성 (총 11개)
-- `theme.css` : 색상·말풍선 투명도·글자 크기·스캔라인 등 디자인 변수 전용 파일
-- `style.css` : 전체 레이아웃 및 스타일
-- `index.html` : 메인 UI 및 설정 모달 구조
-- `app.js` : Gemini 대화, 기본 내장 TTS(음높이·속도·성우 조절), 네이티브 정각 알림, UI 스튜디오, 프리 채팅(H-0), 오디오 데크 통합 로직
-- `manifest.json` / `sw.js` : PWA 오프라인 및 앱 메타데이터
-- `package.json` / `capacitor.config.json` : 안드로이드 APK 빌드 설정 (GitHub Pages 실시간 연동)
-- `scripts/prepare-www.js` / `scripts/patch-android.js` : 빌드 및 안드로이드 정각 알림 권한 자동 주입 스크립트
-- `.github/workflows/build-apk.yml` : GitHub Actions 무료 클라우드 APK 자동 빌드 설정
+## 이번에 반영된 4가지 핵심 업데이트
+1. **안드로이드 시스템 미디어 플레이어 & 화면 꺼짐 백그라운드 연속 재생 (`scripts/patch-android.js` + `app.js`)**
+   - `FairyMediaService` (Android `MediaSession` + `Notification.MediaStyle` + `FOREGROUND_SERVICE_MEDIA_PLAYBACK` + `PARTIAL_WAKE_LOCK`)와 `FairyMediaPlugin` 네이티브 브릿지 탑재.
+   - 노래 재생 시 갤럭시 알림창·잠금화면에 앨범 커버·곡명·재생바·이전/재생/다음 버튼이 시스템 미디어 플레이어 카드로 표시됩니다.
+   - `MainActivity`의 WebView 자동재생 제한 해제(`setMediaPlaybackRequiresUserGesture(false)`) 및 백그라운드 타이머 유지, 다음 곡 사전 캐시로 화면이 꺼진 상태에서도 다음 곡이 끊김 없이 자동 재생됩니다.
+2. **프리 채팅 전체화면 편집 & 플러그인 저장/교체 시스템**
+   - `프리 설정`에 `⛶ 전체화면 편집` 버튼 추가.
+   - 프롬프트 + H-0 감정 태그 매핑을 하나의 **플러그인**으로 저장(`💾 새저장`), 덮어쓰기(`🔄 덮어쓰기`), 즉시 적용(`⚡ 적용`), 개별 코드 내보내기/불러오기 가능.
+   - 프리 채팅 상단 배너의 드롭다운에서 터치 한 번으로 다른 플러그인으로 즉시 교체 가능.
+3. **의뢰 채팅 → 터미널 통합**
+   - 상단 탭을 `터미널` / `🎵오디오` 2개로 단순화하고, 오늘의 의뢰 요약 배너(`📡 브리핑`, `📅 의뢰관리`)와 일정 추가·완료·알림 메시지를 모두 `터미널` 채팅에 통합.
+4. **FAIRY AI DJ → 오디오 채팅 통합**
+   - `🎵오디오` 채팅에서 "신나는 노래 틀어줘", "새벽 감성 곡 대기열에 넣어줘"처럼 말하면 보유 음원 DB에서 선곡해 `[MUSIC_ACTION:PLAY|...]` / `[MUSIC_ACTION:QUEUE|...]` 프로토콜로 자동 대기열 추가 및 재생 실행.
 
-## 2. GitHub 업로드 방법
-1. 압축 해제 후 안의 파일들을 `friedwolf2223-a11y/fairy-hdd` 저장소 최상위(Root)에 덮어쓰기 업로드합니다.
-   - 주의: `.github` 폴더는 숨김 폴더이므로 웹 업로드 시 누락될 수 있습니다. 이미 `.github/workflows/build-apk.yml`이 저장소에 있다면 다시 올리지 않아도 되며, 없다면 `Add file -> Create new file`로 생성해 주세요.
-2. 기존에 올린 `기본.mp4`, `한심.mp4`, `사진1.jpg`, `music/` 폴더, `H-0/` 폴더는 삭제하지 말고 그대로 두세요.
-
-## 3. 기본 내장 TTS 사용법
-- 메인 화면 우측 상단의 **`🔇 TTS`** 버튼을 터치하면 즉시 음성 출력이 켜집니다 (`🔊 TTS`).
-- **`SYS ☰` → `시스템 설정`**에서 한국어 성우 선택, **음높이(Pitch)**, **말하기 속도(Rate)** 조절 및 **`🔊 목소리 테스트`**가 가능합니다.
+## GitHub 적용 및 APK 재빌드 방법
+1. 압축 해제 후 **`index.html`, `style.css`, `app.js`, `scripts/patch-android.js`, `package.json`**을 `friedwolf2223-a11y/fairy-hdd` 저장소에 덮어쓰기 업로드합니다.
+2. `.github/workflows/build-apk.yml`이 Java 21 + `--legacy-peer-deps`로 되어 있는지 확인한 뒤, **Actions → Build Android APK → Run workflow**로 새 APK를 빌드해 설치합니다.
+   - **중요:** 1번 기능(시스템 미디어 플레이어 + 화면 꺼짐 연속 재생)은 네이티브 안드로이드 서비스가 추가되었으므로 **반드시 새 APK를 한 번 다시 빌드해 설치**해야 적용됩니다!

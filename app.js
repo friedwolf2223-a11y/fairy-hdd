@@ -61,6 +61,7 @@ const STORAGE_KEY_SCHED_CHAT = 'fairy_chat_quest_v1';
 const STORAGE_KEY_MUSIC_CHAT = 'fairy_chat_audio_v1';
 const STORAGE_KEY_FREE_CHAT = 'fairy_chat_free_v1';
 const STORAGE_KEY_FREE_SETTINGS = 'fairy_free_settings_v1';
+const STORAGE_KEY_FREE_PLUGINS = 'fairy_free_plugins_v1';
 const STORAGE_KEY_SETTINGS = 'fairy_settings_v1';
 const STORAGE_KEY_SCHEDULES = 'fairy_schedules_v1';
 const STORAGE_KEY_UI_THEME = 'fairy_ui_theme_v1';
@@ -94,6 +95,11 @@ const MusicStorageDB = {
 
 const TrackBlobCache = {
   cacheName: 'fairy-mp3-offline-v1', blobUrlMap: new Map(), inFlightMap: new Map(),
+  getSyncUrl(filePath) {
+    if (!filePath) return '';
+    const encoded = encodeURI(filePath);
+    return this.blobUrlMap.get(encoded) || null;
+  },
   async getPlayableUrl(filePath) {
     const encoded = encodeURI(filePath);
     if (this.blobUrlMap.has(encoded)) return this.blobUrlMap.get(encoded);
@@ -124,9 +130,14 @@ const TrackBlobCache = {
 };
 
 const AudioDspEngine = {
-  ctx: null, sourceNode: null, filters: [], connected: false,
+  ctx: null, sourceNode: null, filters: [], connected: false, currentPreset: 'flat',
+  resumeIfConnected() {
+    if (this.connected && this.ctx?.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  },
   init(audioEl) {
-    if (this.connected) { if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {}); return; }
+    if (this.connected) { this.resumeIfConnected(); return; }
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AC();
@@ -181,7 +192,7 @@ const NativeAlarmEngine = {
       });
       plugin.addListener('localNotificationActionPerformed', () => {
         if (currentRoom === 'free') exitFreeChatMode();
-        switchChatRoom('sched');
+        switchChatRoom('daily');
       });
     } catch (e) {
       console.warn('네이티브 알림 초기화 오류:', e);
@@ -307,6 +318,73 @@ const NativeAlarmEngine = {
 function syncAllNativeNotifications(showToast = false) { NativeAlarmEngine.syncSchedules(schedules, showToast); }
 function testNativeNotification() { NativeAlarmEngine.sendTest(); }
 
+
+/* ============================================================
+   2-A. 안드로이드 네이티브 미디어 알림 & 백그라운드 연속 재생 브릿지
+============================================================ */
+const NativeMediaBridge = {
+  listenerBound: false,
+  getPlugin() {
+    return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.FairyMedia)
+      ? window.Capacitor.Plugins.FairyMedia
+      : null;
+  },
+  init() {
+    const plugin = this.getPlugin();
+    if (!plugin || this.listenerBound) return;
+    this.listenerBound = true;
+    try {
+      plugin.addListener('mediaAction', (data) => {
+        const act = data?.action;
+        if (act === 'play') {
+          if (audio && audio.paused) togglePlayPause();
+        } else if (act === 'pause') {
+          if (audio && !audio.paused) togglePlayPause();
+        } else if (act === 'next') {
+          playNextTrack();
+        } else if (act === 'prev') {
+          playPrevTrack();
+        } else if (act === 'seek' && typeof data.position === 'number' && audio && !isNaN(audio.duration)) {
+          audio.currentTime = Math.max(0, Math.min(data.position, audio.duration));
+          this.syncState();
+        }
+      });
+    } catch (e) {
+      console.warn('FairyMedia listener error:', e);
+    }
+  },
+  resolveArtwork(art) {
+    let u = art || '사진1.jpg';
+    if (u.startsWith('data:')) {
+      if (u.length > 200000) return new URL('사진1.jpg', window.location.href).href;
+      return u;
+    }
+    if (!u.startsWith('http://') && !u.startsWith('https://')) {
+      try { return new URL(u, window.location.href).href; } catch (e) { return ''; }
+    }
+    return u;
+  },
+  syncState(forcePlaying = null) {
+    const plugin = this.getPlugin();
+    const t = playQueue[queueIndex];
+    if (!plugin || !t || !audio) return;
+    const playing = forcePlaying !== null ? forcePlaying : !audio.paused;
+    const duration = (audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) ? audio.duration : 0;
+    const position = (audio.currentTime && !isNaN(audio.currentTime)) ? audio.currentTime : 0;
+    try {
+      plugin.updatePlayback({
+        title: t.title || 'Fairy Audio',
+        artist: t.artist || 'Random Play',
+        album: t.folderName || 'FAIRY H.D.D.',
+        artwork: this.resolveArtwork(t.art),
+        isPlaying: playing,
+        duration,
+        position
+      }).catch(() => {});
+    } catch (e) {}
+  }
+};
+
 /* ============================================================
    2-B. 3중 하이브리드 한국어 TTS 엔진
    1순위: Capacitor 네이티브 Android TTS (@capacitor-community/text-to-speech)
@@ -411,6 +489,7 @@ const FairyTtsEngine = {
     return (raw || '')
       .replace(/\[감정:[^\]]+\]/g, '')
       .replace(/\[ACTION:[^\]]+\]/g, '')
+      .replace(/\[MUSIC_ACTION:[^\]]+\]/g, '')
       .replace(/\*[^*]+\*/g, '')
       .replace(/「[^」]+」/g, '')
       .replace(/["“”]/g, '')
@@ -613,8 +692,11 @@ let settings = {
 };
 let freeChatSettings = {
   prompt: DEFAULT_FREE_PROMPT,
-  videoMap: JSON.parse(JSON.stringify(DEFAULT_FREE_VIDEO_MAP))
+  videoMap: JSON.parse(JSON.stringify(DEFAULT_FREE_VIDEO_MAP)),
+  activePluginId: 'default_h0'
 };
+let freePlugins = [];
+let fullscreenPromptTarget = 'main';
 let uiTheme = { ...DEFAULT_UI_THEME };
 let uiThemeSnapshot = null;
 
@@ -632,13 +714,15 @@ window.onload = async function() {
   updateQuestBanner();
   loadChatHistories();
   await initMusicSystem();
+  NativeMediaBridge.init();
   await NativeAlarmEngine.init();
   NativeAlarmEngine.syncSchedules(schedules, false);
   setupBackgroundLifecycleHandlers();
   initLiveClock();
 
-  if (window.location.hash === '#sched') switchChatRoom('sched');
-  else renderChatRoom();
+  currentRoom = '';
+  switchChatRoom('daily');
+  if (window.location.hash === '#sched') openSchedule();
 
   startScheduleAlarmChecker();
   document.getElementById('bg-video-1').play().catch(() => {});
@@ -838,8 +922,179 @@ function loadFreeSettings() {
     if (saved) {
       if (typeof saved.prompt === 'string') freeChatSettings.prompt = saved.prompt;
       if (Array.isArray(saved.videoMap) && saved.videoMap.length > 0) freeChatSettings.videoMap = saved.videoMap;
+      if (saved.activePluginId) freeChatSettings.activePluginId = saved.activePluginId;
     }
   } catch (e) {}
+  try {
+    const savedPlugs = JSON.parse(localStorage.getItem(STORAGE_KEY_FREE_PLUGINS));
+    if (Array.isArray(savedPlugs) && savedPlugs.length > 0) freePlugins = savedPlugs;
+  } catch (e) {}
+  if (!freePlugins.length) {
+    freePlugins = [{
+      id: 'default_h0',
+      name: '기본 프리 플러그인 (H-0)',
+      prompt: freeChatSettings.prompt || DEFAULT_FREE_PROMPT,
+      videoMap: JSON.parse(JSON.stringify(freeChatSettings.videoMap || DEFAULT_FREE_VIDEO_MAP))
+    }];
+    localStorage.setItem(STORAGE_KEY_FREE_PLUGINS, JSON.stringify(freePlugins));
+  }
+  if (!freePlugins.some(p => p.id === freeChatSettings.activePluginId)) {
+    freeChatSettings.activePluginId = freePlugins[0].id;
+  }
+  renderFreePluginSelectors();
+}
+
+function saveFreePluginsStorage() {
+  localStorage.setItem(STORAGE_KEY_FREE_PLUGINS, JSON.stringify(freePlugins));
+  renderFreePluginSelectors();
+}
+
+function renderFreePluginSelectors() {
+  const modalSel = document.getElementById('free-plugin-select');
+  const quickSel = document.getElementById('free-quick-plugin-select');
+  [modalSel, quickSel].forEach(sel => {
+    if (!sel) return;
+    sel.innerHTML = '';
+    freePlugins.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name;
+      if (p.id === freeChatSettings.activePluginId) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  });
+}
+
+function loadSelectedFreePluginToEditor() {
+  const sel = document.getElementById('free-plugin-select');
+  if (!sel) return;
+  const plugin = freePlugins.find(p => p.id === sel.value);
+  if (!plugin) return;
+  document.getElementById('free-setting-prompt').value = plugin.prompt || DEFAULT_FREE_PROMPT;
+  renderFreeVideoTagRows(plugin.videoMap || DEFAULT_FREE_VIDEO_MAP);
+}
+
+function applyPluginById(pluginId, showAlert = false) {
+  const plugin = freePlugins.find(p => p.id === pluginId);
+  if (!plugin) return;
+  freeChatSettings.activePluginId = plugin.id;
+  freeChatSettings.prompt = plugin.prompt || DEFAULT_FREE_PROMPT;
+  freeChatSettings.videoMap = JSON.parse(JSON.stringify(plugin.videoMap || DEFAULT_FREE_VIDEO_MAP));
+  localStorage.setItem(STORAGE_KEY_FREE_SETTINGS, JSON.stringify(freeChatSettings));
+  renderFreePluginSelectors();
+  if (currentRoom === 'free' && freeChatSettings.videoMap[0]) {
+    setBackgroundByTag(freeChatSettings.videoMap[0].tag);
+  }
+  if (showAlert) alert(`⚡ [${plugin.name}] 플러그인이 적용되었습니다.`);
+}
+
+function applySelectedFreePlugin() {
+  const sel = document.getElementById('free-plugin-select');
+  if (!sel) return;
+  applyPluginById(sel.value, true);
+  closeFreeSettingsModal();
+}
+
+function quickSwitchFreePlugin(pluginId) {
+  applyPluginById(pluginId, false);
+  const plugin = freePlugins.find(p => p.id === pluginId);
+  if (plugin && currentRoom === 'free') {
+    const box = document.getElementById('chat-box');
+    const chip = document.createElement('div');
+    chip.className = 'sys-action-chip';
+    chip.style.cssText = 'align-self:center; border-color:var(--pink); color:#FF85C0; background:rgba(255,46,147,0.14);';
+    chip.textContent = `🧩 플러그인 교체됨: ${plugin.name} (감정태그 ${plugin.videoMap.length}개)`;
+    box.appendChild(chip);
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
+function saveCurrentAsNewFreePlugin() {
+  const name = prompt('새로 저장할 프리 채팅 플러그인 이름을 입력하세요 (예: 다정모드, 츤데레모드):');
+  if (!name || !name.trim()) return;
+  const promptVal = document.getElementById('free-setting-prompt').value.trim() || DEFAULT_FREE_PROMPT;
+  const parsedMap = readFreeVideoRowsFromDom().filter(x => x.tag && x.file);
+  const newPlug = {
+    id: 'plug_' + Date.now(),
+    name: name.trim(),
+    prompt: promptVal,
+    videoMap: parsedMap.length > 0 ? parsedMap : JSON.parse(JSON.stringify(DEFAULT_FREE_VIDEO_MAP))
+  };
+  freePlugins.push(newPlug);
+  freeChatSettings.activePluginId = newPlug.id;
+  freeChatSettings.prompt = newPlug.prompt;
+  freeChatSettings.videoMap = JSON.parse(JSON.stringify(newPlug.videoMap));
+  localStorage.setItem(STORAGE_KEY_FREE_SETTINGS, JSON.stringify(freeChatSettings));
+  saveFreePluginsStorage();
+  alert(`💾 [${newPlug.name}] 플러그인이 저장 및 적용되었습니다.`);
+}
+
+function overwriteSelectedFreePlugin() {
+  const sel = document.getElementById('free-plugin-select');
+  if (!sel) return;
+  const plugin = freePlugins.find(p => p.id === sel.value);
+  if (!plugin) return;
+  if (!confirm(`[${plugin.name}] 플러그인을 현재 편집 중인 프롬프트·감정태그로 덮어쓰시겠습니까?`)) return;
+  const promptVal = document.getElementById('free-setting-prompt').value.trim() || DEFAULT_FREE_PROMPT;
+  const parsedMap = readFreeVideoRowsFromDom().filter(x => x.tag && x.file);
+  plugin.prompt = promptVal;
+  plugin.videoMap = parsedMap.length > 0 ? parsedMap : JSON.parse(JSON.stringify(DEFAULT_FREE_VIDEO_MAP));
+  freeChatSettings.activePluginId = plugin.id;
+  freeChatSettings.prompt = plugin.prompt;
+  freeChatSettings.videoMap = JSON.parse(JSON.stringify(plugin.videoMap));
+  localStorage.setItem(STORAGE_KEY_FREE_SETTINGS, JSON.stringify(freeChatSettings));
+  saveFreePluginsStorage();
+  alert(`🔄 [${plugin.name}] 플러그인이 업데이트되었습니다.`);
+}
+
+function deleteSelectedFreePlugin() {
+  if (freePlugins.length <= 1) return alert('최소 1개의 플러그인은 남아 있어야 합니다.');
+  const sel = document.getElementById('free-plugin-select');
+  if (!sel) return;
+  const idx = freePlugins.findIndex(p => p.id === sel.value);
+  if (idx === -1) return;
+  if (!confirm(`[${freePlugins[idx].name}] 플러그인을 삭제하시겠습니까?`)) return;
+  freePlugins.splice(idx, 1);
+  applyPluginById(freePlugins[0].id, false);
+  saveFreePluginsStorage();
+  loadSelectedFreePluginToEditor();
+}
+
+function exportSingleFreePlugin() {
+  const promptVal = document.getElementById('free-setting-prompt').value.trim() || DEFAULT_FREE_PROMPT;
+  const parsedMap = readFreeVideoRowsFromDom().filter(x => x.tag && x.file);
+  const sel = document.getElementById('free-plugin-select');
+  const curPlug = freePlugins.find(p => p.id === sel?.value);
+  const payload = {
+    type: 'fairy_free_plugin',
+    name: curPlug ? curPlug.name : '공유 플러그인',
+    prompt: promptVal,
+    videoMap: parsedMap.length > 0 ? parsedMap : DEFAULT_FREE_VIDEO_MAP
+  };
+  try {
+    const b64 = btoa(encodeURIComponent(JSON.stringify(payload)).replace(/%([0-9A-F]{2})/g, (m, p1) => String.fromCharCode('0x'+p1)));
+    navigator.clipboard.writeText(b64).then(() => alert('📤 플러그인 코드가 클립보드에 복사되었습니다!')).catch(() => prompt('플러그인 코드:', b64));
+  } catch (e) { alert('내보내기 오류: ' + e.message); }
+}
+
+function importSingleFreePlugin() {
+  const code = prompt('가져올 프리 채팅 플러그인 코드를 붙여넣으세요:');
+  if (!code || !code.trim()) return;
+  try {
+    const d = JSON.parse(decodeURIComponent(Array.prototype.map.call(atob(code.trim()), c => '%'+('00'+c.charCodeAt(0).toString(16)).slice(-2)).join('')));
+    if (!d || typeof d.prompt !== 'string' || !Array.isArray(d.videoMap)) throw new Error('형식 불일치');
+    const newPlug = {
+      id: 'plug_' + Date.now(),
+      name: (d.name || '가져온 플러그인').trim(),
+      prompt: d.prompt,
+      videoMap: d.videoMap
+    };
+    freePlugins.push(newPlug);
+    applyPluginById(newPlug.id, false);
+    saveFreePluginsStorage();
+    loadSelectedFreePluginToEditor();
+    alert(`📥 [${newPlug.name}] 플러그인을 불러와 적용했습니다!`);
+  } catch (e) { alert('⚠️ 올바른 플러그인 코드가 아닙니다.'); }
 }
 
 function normalizeH0VideoPath(rawFile) {
@@ -862,6 +1117,7 @@ function enterFreeChatMode() {
   document.getElementById('music-chat-banner').style.display = 'none';
   document.getElementById('music-quick-actions').style.display = 'none';
   document.getElementById('user-input').placeholder = '프리 채팅 메시지 입력...';
+  renderFreePluginSelectors();
   updateFloatingMiniPlayer();
   renderChatRoom();
   setBackgroundByTag(freeChatSettings.videoMap[0]?.tag || '기본');
@@ -878,6 +1134,7 @@ function exitFreeChatMode() {
 }
 
 function openFreeSettingsModal() {
+  renderFreePluginSelectors();
   document.getElementById('free-setting-prompt').value = freeChatSettings.prompt || DEFAULT_FREE_PROMPT;
   renderFreeVideoTagRows(freeChatSettings.videoMap);
   document.getElementById('free-settings-modal').style.display = 'flex';
@@ -1284,10 +1541,34 @@ async function initMusicSystem() {
       if (!trackCountedInCurrentPlay && audio.currentTime >= 8) { trackCountedInCurrentPlay = true; incrementTrackPlayCount(playQueue[queueIndex].id); }
     } else lastTick = 0;
   });
-  audio.addEventListener('loadedmetadata', () => { document.getElementById('total-time-txt').innerText = formatTime(audio.duration); updateMediaSessionPosition(); });
-  audio.addEventListener('seeked', updateMediaSessionPosition);
-  audio.addEventListener('play', () => { AudioDspEngine.init(audio); updatePlayStateUI(true); updateMediaSessionPosition(); });
-  audio.addEventListener('pause', () => { if (!audio.ended) { updatePlayStateUI(false); updateMediaSessionPosition(); if (statsDirty) { statsDirty = false; saveCollectionsToStorage(); } } });
+  audio.addEventListener('loadedmetadata', () => {
+    document.getElementById('total-time-txt').innerText = formatTime(audio.duration);
+    updateMediaSessionPosition();
+    NativeMediaBridge.syncState();
+  });
+  audio.addEventListener('seeked', () => {
+    updateMediaSessionPosition();
+    NativeMediaBridge.syncState();
+  });
+  audio.addEventListener('play', () => {
+    if (AudioDspEngine.currentPreset !== 'flat') AudioDspEngine.init(audio);
+    else AudioDspEngine.resumeIfConnected();
+    updatePlayStateUI(true);
+    updateMediaSessionPosition();
+    NativeMediaBridge.syncState(true);
+    if (playQueue.length > 1) {
+      const nextT = playQueue[(queueIndex + 1) % playQueue.length];
+      if (nextT?.file) TrackBlobCache.prefetch(nextT.file);
+    }
+  });
+  audio.addEventListener('pause', () => {
+    if (!audio.ended) {
+      updatePlayStateUI(false);
+      updateMediaSessionPosition();
+      NativeMediaBridge.syncState(false);
+      if (statsDirty) { statsDirty = false; saveCollectionsToStorage(); }
+    }
+  });
   audio.addEventListener('stalled', async () => {
     if (userWantsPlaying && playQueue[queueIndex]) {
       const u = await TrackBlobCache.getPlayableUrl(playQueue[queueIndex].file);
@@ -1297,16 +1578,40 @@ async function initMusicSystem() {
   audio.addEventListener('ended', async () => {
     isCrossfadingOut = false; audio.volume = FairyTtsEngine.isSpeaking ? 0.2 : 1.0;
     if (statsDirty) { statsDirty = false; saveCollectionsToStorage(); }
-    if (sleepAfterCurrentTrack) { sleepAfterCurrentTrack = false; document.getElementById('sleep-timer-select').value = '0'; userWantsPlaying = false; updatePlayStateUI(false); return; }
-    if (repeatMode === 'one') { audio.currentTime = 0; trackCountedInCurrentPlay = false; audio.play().catch(() => {}); }
-    else if (isShuffle && playQueue.length > 1) { let n = Math.floor(Math.random()*playQueue.length); if (n === queueIndex) n = (queueIndex+1)%playQueue.length; queueIndex = n; await loadCurrentQueueTrack(true); }
-    else if (queueIndex < playQueue.length - 1) { queueIndex++; await loadCurrentQueueTrack(true); }
-    else if (repeatMode === 'all' && playQueue.length) { queueIndex = 0; await loadCurrentQueueTrack(true); }
-    else { userWantsPlaying = false; updatePlayStateUI(false); }
+    if (sleepAfterCurrentTrack) {
+      sleepAfterCurrentTrack = false;
+      document.getElementById('sleep-timer-select').value = '0';
+      userWantsPlaying = false;
+      updatePlayStateUI(false);
+      NativeMediaBridge.syncState(false);
+      return;
+    }
+    if (repeatMode === 'one') {
+      audio.currentTime = 0;
+      trackCountedInCurrentPlay = false;
+      AudioDspEngine.resumeIfConnected();
+      audio.play().catch(() => {});
+      NativeMediaBridge.syncState(true);
+    } else if (isShuffle && playQueue.length > 1) {
+      let n = Math.floor(Math.random()*playQueue.length);
+      if (n === queueIndex) n = (queueIndex+1)%playQueue.length;
+      queueIndex = n;
+      await loadCurrentQueueTrack(true);
+    } else if (queueIndex < playQueue.length - 1) {
+      queueIndex++;
+      await loadCurrentQueueTrack(true);
+    } else if (repeatMode === 'all' && playQueue.length) {
+      queueIndex = 0;
+      await loadCurrentQueueTrack(true);
+    } else {
+      userWantsPlaying = false;
+      updatePlayStateUI(false);
+      NativeMediaBridge.syncState(false);
+    }
   });
 }
 
-function applyEqPreset(p) { AudioDspEngine.init(audio); AudioDspEngine.setPreset(p); }
+function applyEqPreset(p) { AudioDspEngine.currentPreset = p; if (p !== 'flat' || AudioDspEngine.connected) { AudioDspEngine.init(audio); AudioDspEngine.setPreset(p); } }
 function toggleCrossfadeMode() { isCrossfade = !isCrossfade; const b = document.getElementById('crossfade-toggle-btn'); b.innerText = isCrossfade ? '🌊 페이드: ON' : '🌊 페이드: OFF'; b.classList.toggle('active', isCrossfade); }
 function setSleepTimer(v) {
   if (sleepTimerId) { clearTimeout(sleepTimerId); sleepTimerId = null; }
@@ -1360,18 +1665,41 @@ async function loadCurrentQueueTrack(autoPlay = false) {
   document.getElementById('mcb-title-txt').innerText = `${t.title}${t.artist ? ' - '+t.artist : ''}`;
   updateFloatingMiniPlayer();
 
-  audio.src = await TrackBlobCache.getPlayableUrl(t.file);
-  updateMediaSessionMetadata(t); updateLiveSyncedLyrics(0);
+  const syncUrl = TrackBlobCache.getSyncUrl(t.file);
+  const playableUrl = syncUrl || (document.hidden ? encodeURI(t.file) : await TrackBlobCache.getPlayableUrl(t.file));
+  if (!syncUrl) TrackBlobCache.prefetch(t.file);
+  audio.src = playableUrl;
+  audio.load();
+  updateMediaSessionMetadata(t);
+  updateLiveSyncedLyrics(0);
   if (autoPlay) {
-    userWantsPlaying = true; AudioDspEngine.init(audio);
-    audio.play().then(() => updatePlayStateUI(true)).catch(() => setTimeout(() => audio.play().then(() => updatePlayStateUI(true)).catch(() => updatePlayStateUI(false)), 400));
-  } else updatePlayStateUI(!audio.paused);
+    userWantsPlaying = true;
+    if (AudioDspEngine.currentPreset !== 'flat') AudioDspEngine.init(audio);
+    else AudioDspEngine.resumeIfConnected();
+    NativeMediaBridge.syncState(true);
+    const attemptPlay = (retry = 0) => {
+      audio.play().then(() => {
+        updatePlayStateUI(true);
+        NativeMediaBridge.syncState(true);
+      }).catch(() => {
+        if (retry < 3 && userWantsPlaying) {
+          setTimeout(() => attemptPlay(retry + 1), retry === 0 ? 350 : 900);
+        } else {
+          updatePlayStateUI(false);
+          NativeMediaBridge.syncState(false);
+        }
+      });
+    };
+    attemptPlay(0);
+  } else {
+    updatePlayStateUI(!audio.paused);
+  }
   renderQueueView();
 }
 
 function togglePlayPause() {
   if (!playQueue.length) return alert('재생할 트랙이 없습니다. [🔄 동기화]를 실행해 주세요.');
-  if (audio.paused) { userWantsPlaying = true; AudioDspEngine.init(audio); if (!audio.src || audio.src === window.location.href) return loadCurrentQueueTrack(true); audio.play().then(() => updatePlayStateUI(true)).catch(() => {}); }
+  if (audio.paused) { userWantsPlaying = true; if (AudioDspEngine.currentPreset !== 'flat') AudioDspEngine.init(audio); else AudioDspEngine.resumeIfConnected(); if (!audio.src || audio.src === window.location.href) return loadCurrentQueueTrack(true); audio.play().then(() => { updatePlayStateUI(true); NativeMediaBridge.syncState(true); }).catch(() => {}); }
   else { userWantsPlaying = false; audio.pause(); updatePlayStateUI(false); }
 }
 function updatePlayStateUI(p) {
@@ -1562,25 +1890,12 @@ function renderStatsView() {
 }
 function playTopFavoriteTracks() { if (!window._topFavoriteTracks?.length) return; playQueue = window._topFavoriteTracks.map(t => ({ ...t })); queueIndex = 0; loadCurrentQueueTrack(true); switchMusicTab('now'); }
 
-async function requestAiDjPlaylist(preset = null) {
-  const inp = document.getElementById('ai-dj-prompt-input'), q = preset || inp.value.trim(); if (!q) return;
-  if (!settings.apiKey) return alert('API 키를 입력해 주세요.');
-  const btn = document.getElementById('ai-dj-btn'), box = document.getElementById('ai-dj-comment-box');
-  btn.disabled = true; box.innerText = '*가사 데이터베이스 연산 중...*';
-  const cat = getAllUniqueTracks().map(t => `ID:${t.id}|제목:${t.title}|가수:${t.artist}|무드:${t.mood}`).join('\n');
-  const prompt = `당신은 페어리입니다. 요청:"${q}"
-[목록]
-${cat}
-어울리는 곡 3~5개 ID와 코멘트를 순수 JSON으로만 응답:{"comment":"마스터, ...","trackIds":[1,2]}`;
-  try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${settings.model}:generateContent?key=${settings.apiKey}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7 } })
-    });
-    const parsed = JSON.parse(((await res.json()).candidates?.[0]?.content?.parts?.[0]?.text || '').replace(/```json|```/g, '').trim());
-    box.innerText = `"${parsed.comment}"`;
-    const cur = (parsed.trackIds || []).map(id => getSyncedTrackById(Number(id))).filter(Boolean);
-    if (cur.length) { playQueue = cur.map(t => ({ ...t, folderName: '🎧 FAIRY AI 선곡' })); queueIndex = 0; loadCurrentQueueTrack(true); inp.value = ''; }
-  } catch (e) { box.innerText = '"선곡 연산 중 오류가 발생했습니다."'; } finally { btn.disabled = false; }
+function sendAiDjToAudioChat(promptText) {
+  closeMusicScreen();
+  if (currentRoom === 'free') exitFreeChatMode();
+  switchChatRoom('music');
+  document.getElementById('user-input').value = promptText;
+  sendMessage();
 }
 async function saveCollectionsToStorage() { try { await MusicStorageDB.set(musicCollections); } catch(e) {} }
 
@@ -1588,26 +1903,34 @@ async function saveCollectionsToStorage() { try { await MusicStorageDB.set(music
    7. 채팅방 전환 & Gemini 메시지 송수신
 ============================================================ */
 function switchChatRoom(room) {
+  if (room === 'sched') room = 'daily';
   if (currentRoom === room) return;
   currentRoom = room;
   if (room !== 'free') lastMainRoom = room;
   document.getElementById('tab-btn-daily').classList.toggle('active', room === 'daily');
-  document.getElementById('tab-btn-sched').classList.toggle('active', room === 'sched');
   document.getElementById('tab-btn-music').classList.toggle('active', room === 'music');
   document.getElementById('music-chat-banner').style.display = room === 'music' ? 'flex' : 'none';
   document.getElementById('music-quick-actions').style.display = room === 'music' ? 'flex' : 'none';
-  document.getElementById('quest-status-banner').style.display = room === 'sched' ? 'flex' : 'none';
+  document.getElementById('quest-status-banner').style.display = room === 'daily' ? 'flex' : 'none';
   updateFloatingMiniPlayer();
 
   const inp = document.getElementById('user-input');
-  inp.placeholder = room === 'daily' ? '마스터, 명령이나 질문을 입력하십시오...' : (room === 'sched' ? '예: 내일 오후 2시 공부 등록 / 운동 완료했어' : '트랙 가사 번역이나 감상을 요청하십시오...');
+  inp.placeholder = room === 'daily'
+    ? '마스터, 대화나 일정(의뢰)을 입력하십시오...'
+    : '예: 신나는 노래 틀어줘 / 지금 곡 가사 번역해줘';
   renderChatRoom();
-  if (room === 'sched') updateQuestBanner();
+  if (room === 'daily') updateQuestBanner();
   setBackgroundByTag('기본');
 }
 
 function triggerMusicChatAction(type) {
-  const t = playQueue[queueIndex]; if (!t) return alert('먼저 재생할 트랙을 선택하십시오.');
+  if (type === 'dj') {
+    if (!getAllUniqueTracks().length) return alert('먼저 오디오 데크에서 [🔄 동기화]로 음원을 불러와 주세요.');
+    document.getElementById('user-input').value = '지금 시간대와 분위기에 어울리는 곡 3~5개 추천해서 대기열에 추가하고 틀어줘.';
+    sendMessage();
+    return;
+  }
+  const t = playQueue[queueIndex]; if (!t) return alert('먼저 재생할 트랙을 선택하거나 페어리에게 노래를 틀어달라고 말씀해 주세요.');
   const map = {
     translate: `[${t.title}${t.artist?' - '+t.artist:''}]의 가사를 자연스럽게 번역하고 핵심 맥락을 분석해 주십시오.`,
     react: `[${t.title}]의 가사와 분위기에 대한 페어리의 솔직한 감상평을 브리핑해 주십시오.`,
@@ -1620,7 +1943,7 @@ function triggerMusicChatAction(type) {
 
 function triggerDailyBriefing() {
   if (currentRoom === 'free') exitFreeChatMode();
-  switchChatRoom('sched');
+  switchChatRoom('daily');
   const todayStr = getTodayDateStr(), tasks = getTasksForDate(todayStr), ddays = schedules.filter(s => s.isDday && !s.done);
   document.getElementById('user-input').value = `오늘(${todayStr}) 의뢰 현황(${tasks.length}건)과 주요 D-Day(${ddays.length}건)를 종합 브리핑해 주십시오.`;
   sendMessage();
@@ -1634,16 +1957,14 @@ function loadChatHistories() {
 }
 function getActiveHistoryArray() {
   if (currentRoom === 'free') return freeChatHistory;
-  if (currentRoom === 'sched') return schedHistory;
   if (currentRoom === 'music') return musicChatHistory;
   return dailyHistory;
 }
 function clearCurrentHistory() {
   if (currentRoom === 'free') return clearFreeChatHistory();
-  const names = { daily: '터미널', sched: '의뢰', music: '오디오' };
-  if (!confirm(`[${names[currentRoom]}] 대화 기록을 비우시겠습니까?`)) return;
+  const names = { daily: '터미널', music: '오디오' };
+  if (!confirm(`[${names[currentRoom] || '터미널'}] 대화 기록을 비우시겠습니까?`)) return;
   if (currentRoom === 'daily') { dailyHistory = []; localStorage.removeItem(STORAGE_KEY_DAILY); }
-  else if (currentRoom === 'sched') { schedHistory = []; localStorage.removeItem(STORAGE_KEY_SCHED_CHAT); }
   else { musicChatHistory = []; localStorage.removeItem(STORAGE_KEY_MUSIC_CHAT); }
   renderChatRoom();
 }
@@ -1654,9 +1975,8 @@ function renderChatRoom() {
   if (!list.length) {
     const firstFreeTag = freeChatSettings.videoMap[0]?.tag || '기본';
     const welcomes = {
-      daily: `[감정:기본] *H.D.D. 메인 터미널이 활성화된다.* "접속을 환영합니다, 마스터. 제3세대 총괄 AI 페어리, 대기 중입니다. 오늘 처리할 작업은 무엇입니까?"`,
-      sched: `[감정:기본] *주간 스케줄 매트릭스를 전개한다.* "의뢰 관리 채널입니다. 일정 추가·완료를 말씀하시면 앱 자체 로컬 알림까지 자동 예약해 드립니다."`,
-      music: `[감정:기본] *Random Play 오디오 데크를 동기화한다.* "오디오 분석 라운지입니다. 현재 트랙의 가사 번역, 해석, 퀴즈가 가능합니다."`,
+      daily: `[감정:기본] *H.D.D. 통합 메인 터미널이 활성화된다.* "접속을 환영합니다, 마스터. 일반 대화는 물론 일정(의뢰) 등록·완료 및 정각 로컬 알림까지 이곳 터미널에서 일괄 처리해 드립니다."`,
+      music: `[감정:기본] *Random Play 오디오 데크 및 AI DJ 모듈을 동기화한다.* "오디오 라운지입니다. 원하는 분위기나 노래를 말씀하시면 대기열에 추가해 재생해 드리며, 현재 곡의 가사 번역·분석도 가능합니다."`,
       free: `[감정:${firstFreeTag}] *보안 격리 채널 H-0이 열렸다.* "프리 채팅 모드입니다, 마스터. 상단 [⚙️ 프리 설정]에서 전용 프롬프트와 H-0 배경 영상 감정 태그를 자유롭게 구성하십시오."`
     };
     box.appendChild(renderMessage('ai', welcomes[currentRoom] || welcomes.daily));
@@ -1688,12 +2008,85 @@ function executeAiScheduleActions(rawText) {
   return logs;
 }
 
+function resolveTrackByIdOrKeyword(token) {
+  const clean = (token || '').trim();
+  if (!clean) return null;
+  const numId = Number(clean);
+  if (!isNaN(numId) && numId > 0) {
+    const byId = getSyncedTrackById(numId);
+    if (byId) return byId;
+  }
+  const kw = clean.toLowerCase();
+  const all = getAllUniqueTracks();
+  return all.find(t => (t.title || '').toLowerCase() === kw)
+    || all.find(t => (t.title || '').toLowerCase().includes(kw) || (t.artist || '').toLowerCase().includes(kw))
+    || null;
+}
+
+function executeAiMusicActions(rawText) {
+  const re = /\[MUSIC_ACTION:([^\]]+)\]/g;
+  const logs = [];
+  let m;
+  while ((m = re.exec(rawText)) !== null) {
+    const parts = m[1].split('|').map(s => s.trim());
+    const cmd = (parts[0] || '').toUpperCase();
+    if ((cmd === 'PLAY' || cmd === 'QUEUE') && parts[1]) {
+      const tokens = parts[1].split(',').map(s => s.trim()).filter(Boolean);
+      const picked = [];
+      const seenIds = new Set();
+      for (const tok of tokens) {
+        const tr = resolveTrackByIdOrKeyword(tok);
+        if (tr && !seenIds.has(tr.id)) {
+          seenIds.add(tr.id);
+          picked.push({ ...tr, folderName: '🎧 FAIRY AI DJ' });
+        }
+      }
+      if (picked.length > 0) {
+        const titlesPreview = picked.slice(0, 3).map(t => t.title).join(', ') + (picked.length > 3 ? ` 외 ${picked.length - 3}곡` : '');
+        if (cmd === 'PLAY') {
+          playQueue = picked;
+          queueIndex = 0;
+          loadCurrentQueueTrack(true);
+          logs.push(`▶ AI DJ 선곡 재생 (${picked.length}곡): ${titlesPreview}`);
+        } else {
+          const wasEmpty = playQueue.length === 0;
+          const insertAt = wasEmpty ? 0 : queueIndex + 1;
+          playQueue.splice(insertAt, 0, ...picked);
+          renderQueueView();
+          if (wasEmpty || (audio && audio.paused)) {
+            queueIndex = insertAt;
+            loadCurrentQueueTrack(true);
+          } else {
+            TrackBlobCache.prefetch(picked[0].file);
+          }
+          logs.push(`🎧 AI DJ 대기열 추가 (${picked.length}곡): ${titlesPreview}`);
+        }
+      }
+    } else if (cmd === 'NEXT') {
+      playNextTrack();
+      logs.push('⏭️ 다음 트랙으로 이동');
+    } else if (cmd === 'PREV') {
+      playPrevTrack();
+      logs.push('⏮️ 이전 트랙으로 이동');
+    } else if (cmd === 'PAUSE') {
+      if (audio && !audio.paused) togglePlayPause();
+      logs.push('⏸️ 오디오 일시정지');
+    } else if (cmd === 'RESUME') {
+      if (audio && audio.paused) togglePlayPause();
+      logs.push('▶️ 오디오 재생 재개');
+    }
+  }
+  return logs;
+}
+
+
 function renderMessage(role, text) {
   const g = document.createElement('div'); g.className = `msg-group ${role}-group`;
   let clean = text;
   const tm = text.match(/\[감정:([^\]]+)\]/);
   if (tm) { if (role === 'ai') setBackgroundByTag(tm[1].trim()); clean = text.replace(/\[감정:[^\]]+\]/g, '').trim(); }
-  clean = clean.replace(/\[ACTION:[^\]]+\]/g, '').trim();
+  clean = clean.replace(/\[ACTION:[^\]]+\]/g, '')
+      .replace(/\[MUSIC_ACTION:[^\]]+\]/g, '').trim();
   if (role === 'ai') {
     g.innerHTML += `<div class="ai-avatar-anchor"><img class="ai-avatar-img" src="${getAvatarSrc()}"><div class="ai-sys-badge">${currentRoom==='free'?'H-0':'AI'}</div></div><div><span class="ai-sender-name" style="${currentRoom==='free'?'color:var(--pink); border-color:var(--pink);':''}">${settings.name||'FAIRY'}</span></div>`;
   }
@@ -1713,7 +2106,8 @@ function parseAiResponse(fullText) {
   let clean = fullText, emotion = '기본';
   const tm = fullText.match(/\[감정:([^\]]+)\]/);
   if (tm) { emotion = tm[1].trim(); clean = fullText.replace(/\[감정:[^\]]+\]/g, '').trim(); }
-  clean = clean.replace(/\[ACTION:[^\]]+\]/g, '').trim();
+  clean = clean.replace(/\[ACTION:[^\]]+\]/g, '')
+      .replace(/\[MUSIC_ACTION:[^\]]+\]/g, '').trim();
   const items = [];
   clean.split(/((?:\*|\*\*|「)[\s\S]*?(?:\*|\*\*|」))/g).forEach(part => {
     const tr = (part||'').trim(); if (!tr) return;
@@ -1787,12 +2181,26 @@ ${tagLines}`;
 [메인 감정 태그 제한: 반드시 [감정:기본] 또는 [감정:한심] 중 하나만 문장 맨 앞에 출력]`;
     if (currentRoom === 'music') {
       const ct = playQueue[queueIndex];
+      const allTracks = getAllUniqueTracks();
+      const catalogStr = allTracks.length
+        ? allTracks.slice(0, 120).map(t => `ID:${t.id}|제목:${t.title}|가수:${t.artist||'미상'}|무드:${t.mood||'감성'}`).join('\n')
+        : '(동기화된 음원 없음)';
       sysPrompt += ct ? `
 
 [현재 재생 트랙]
 곡명:${ct.title} | 가수:${ct.artist||'미상'}
 가사:
 ${(ct.lyrics||'가사 없음').slice(0,2200)}` : '\n\n[현재 재생 트랙 없음]';
+      sysPrompt += `
+
+[보유 음원 데이터베이스 (FAIRY AI DJ)]
+${catalogStr}
+
+[★ AI DJ 오디오 자동 제어 프로토콜]
+마스터가 노래를 틀어달라거나 분위기·가수·곡명 추천/선곡/대기열 추가를 요청하면, 위 [보유 음원 데이터베이스]에서 어울리는 곡 1~6개의 숫자 ID를 골라 답변 맨 끝에 아래 태그 중 하나를 출력하세요:
+- 바로 선곡 재생: [MUSIC_ACTION:PLAY|ID1,ID2,ID3]
+- 현재 대기열에 추가: [MUSIC_ACTION:QUEUE|ID1,ID2,ID3]
+- 재생 제어: [MUSIC_ACTION:NEXT] / [MUSIC_ACTION:PREV] / [MUSIC_ACTION:PAUSE] / [MUSIC_ACTION:RESUME]`;
     }
   }
 
@@ -1803,7 +2211,11 @@ ${(ct.lyrics||'가사 없음').slice(0,2200)}` : '\n\n[현재 재생 트랙 없�
     });
     const data = await res.json();
     const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || '[감정:기본] "명령을 수신했습니다, 마스터."';
-    const actionLogs = (currentRoom !== 'free') ? executeAiScheduleActions(reply) : [];
+    const actionLogs = [];
+    if (currentRoom !== 'free') {
+      actionLogs.push(...executeAiScheduleActions(reply));
+      if (currentRoom === 'music') actionLogs.push(...executeAiMusicActions(reply));
+    }
     document.getElementById('ai-typing-temp')?.remove();
     await playAiMessageSequence(reply, actionLogs);
     hist.push({ role: 'model', parts: [{ text: reply }] });
@@ -1915,9 +2327,9 @@ function startScheduleAlarmChecker() {
       if (isTaskActiveOnDate(item, td) && !isTaskDoneOnDate(item, td) && item.time === hm && item.lastNotifiedKey !== nk) {
         item.lastNotifiedKey = nk; upd = true;
         const msg = `[감정:한심] *알람 파형이 울린다.* "마스터, 벌써 ${item.time}입니다. 예약된 의뢰 [${item.title}]를 지금 즉시 실행하십시오."`;
-        schedHistory.push({ role: 'model', parts: [{ text: msg }] });
-        localStorage.setItem(STORAGE_KEY_SCHED_CHAT, JSON.stringify(schedHistory));
-        if (currentRoom === 'sched') playAiMessageSequence(msg);
+        dailyHistory.push({ role: 'model', parts: [{ text: msg }] });
+        localStorage.setItem(STORAGE_KEY_DAILY, JSON.stringify(dailyHistory));
+        if (currentRoom === 'daily') playAiMessageSequence(msg);
       }
     });
     if (upd) { localStorage.setItem(STORAGE_KEY_SCHEDULES, JSON.stringify(schedules)); }
@@ -1927,13 +2339,30 @@ function startScheduleAlarmChecker() {
 /* ============================================================
    9. 설정, 프롬프트 에디터, 백업/복원
 ============================================================ */
-function openFullscreenPromptEditor() { document.getElementById('fullscreen-prompt-textarea').value = document.getElementById('setting-prompt').value; document.getElementById('fullscreen-prompt-modal').style.display = 'flex'; }
+function openFullscreenPromptEditor(target = 'main') {
+  fullscreenPromptTarget = target;
+  const isFree = target === 'free';
+  const titleEl = document.getElementById('fullscreen-prompt-title');
+  if (titleEl) titleEl.innerText = isFree ? '📝 프리 채팅 프롬프트 전체 편집' : '📝 메인 프롬프트 전체 편집';
+  const srcEl = document.getElementById(isFree ? 'free-setting-prompt' : 'setting-prompt');
+  document.getElementById('fullscreen-prompt-textarea').value = srcEl ? srcEl.value : '';
+  document.getElementById('fullscreen-prompt-modal').style.display = 'flex';
+}
 function closeFullscreenPromptEditor() { document.getElementById('fullscreen-prompt-modal').style.display = 'none'; }
-function applyFullscreenPrompt() { document.getElementById('setting-prompt').value = document.getElementById('fullscreen-prompt-textarea').value; closeFullscreenPromptEditor(); }
-function resetPromptToDefaultInEditor() { if (confirm('메인 프롬프트를 기본값으로 되돌리시겠습니까?')) document.getElementById('fullscreen-prompt-textarea').value = DEFAULT_PROMPT; }
+function applyFullscreenPrompt() {
+  const dstEl = document.getElementById(fullscreenPromptTarget === 'free' ? 'free-setting-prompt' : 'setting-prompt');
+  if (dstEl) dstEl.value = document.getElementById('fullscreen-prompt-textarea').value;
+  closeFullscreenPromptEditor();
+}
+function resetPromptToDefaultInEditor() {
+  const isFree = fullscreenPromptTarget === 'free';
+  if (confirm(`${isFree ? '프리 채팅' : '메인'} 프롬프트를 기본값으로 되돌리시겠습니까?`)) {
+    document.getElementById('fullscreen-prompt-textarea').value = isFree ? DEFAULT_FREE_PROMPT : DEFAULT_PROMPT;
+  }
+}
 
 function exportData() {
-  const payload = { version: 52, settings, uiTheme, freeChatSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
+  const payload = { version: 55, settings, uiTheme, freeChatSettings, freePlugins, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
   try {
     const b64 = btoa(encodeURIComponent(JSON.stringify(payload)).replace(/%([0-9A-F]{2})/g, (m, p1) => String.fromCharCode('0x'+p1)));
     navigator.clipboard.writeText(b64).then(() => alert('✅ 전체 백업 코드가 복사되었습니다.')).catch(() => prompt('백업 코드:', b64));
@@ -1946,6 +2375,7 @@ async function importData() {
     Object.assign(settings, d.settings || {});
     if (d.uiTheme) { uiTheme = { ...DEFAULT_UI_THEME, ...d.uiTheme }; localStorage.setItem(STORAGE_KEY_UI_THEME, JSON.stringify(uiTheme)); applyUiThemeToDom(uiTheme); }
     if (d.freeChatSettings) Object.assign(freeChatSettings, d.freeChatSettings);
+    if (Array.isArray(d.freePlugins) && d.freePlugins.length) { freePlugins = d.freePlugins; localStorage.setItem(STORAGE_KEY_FREE_PLUGINS, JSON.stringify(freePlugins)); }
     dailyHistory = d.dailyHistory || []; schedHistory = d.schedHistory || []; musicChatHistory = d.musicChatHistory || []; freeChatHistory = d.freeChatHistory || [];
     schedules = d.schedules || []; musicCollections = d.musicCollections || musicCollections;
     localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
@@ -1956,7 +2386,7 @@ async function importData() {
     localStorage.setItem(STORAGE_KEY_FREE_CHAT, JSON.stringify(freeChatHistory));
     localStorage.setItem(STORAGE_KEY_SCHEDULES, JSON.stringify(schedules));
     await saveCollectionsToStorage();
-    loadSettings(); renderChatRoom(); updateQuestBanner(); NativeAlarmEngine.syncSchedules(schedules, false); closeSettings(); alert('🎉 복원 완료!');
+    loadSettings(); renderFreePluginSelectors(); renderChatRoom(); updateQuestBanner(); NativeAlarmEngine.syncSchedules(schedules, false); closeSettings(); alert('🎉 복원 완료!');
   } catch (e) { alert('⚠️ 올바른 백업 코드가 아닙니다.'); }
 }
 

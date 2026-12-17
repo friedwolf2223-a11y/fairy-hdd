@@ -47,7 +47,6 @@
 
       <div class="tab-switch" id="main-tab-switch">
         <button id="tab-btn-daily" class="tab-btn active" onclick="switchChatRoom('daily')">터미널</button>
-        <button id="tab-btn-sched" class="tab-btn" onclick="switchChatRoom('sched')">의뢰</button>
         <button id="tab-btn-music" class="tab-btn music-tab" onclick="switchChatRoom('music')">🎵오디오</button>
       </div>
 
@@ -60,10 +59,13 @@
 
     <!-- 프리 채팅 전용 상단 컨트롤 배너 -->
     <div id="free-chat-banner">
-      <span style="color:var(--pink); font-weight:900; font-family:monospace;">🔓 FREE CHANNEL (H-0)</span>
-      <div style="display:flex; gap:5px;">
-        <button class="mcb-btn" style="border-color:var(--pink); color:var(--pink);" onclick="openFreeSettingsModal()">⚙️ 프리 설정</button>
-        <button class="mcb-btn" style="border-color:#94A3B8; color:#E2E8F0;" onclick="clearFreeChatHistory()">🗑️ 비움</button>
+      <div style="display:flex; align-items:center; gap:5px; min-width:0;">
+        <span style="color:var(--pink); font-weight:900; font-family:monospace; flex-shrink:0;">🔓</span>
+        <select id="free-quick-plugin-select" class="free-quick-select" onchange="quickSwitchFreePlugin(this.value)" title="저장된 프리 채팅 플러그인 빠른 교체"></select>
+      </div>
+      <div style="display:flex; gap:4px; flex-shrink:0;">
+        <button class="mcb-btn" style="border-color:var(--pink); color:var(--pink);" onclick="openFreeSettingsModal()">⚙️ 설정</button>
+        <button class="mcb-btn" style="border-color:#94A3B8; color:#E2E8F0;" onclick="clearFreeChatHistory()">🗑️</button>
         <button class="mcb-btn" onclick="exitFreeChatMode()">◀ 메인</button>
       </div>
     </div>
@@ -94,6 +96,7 @@
 
     <!-- 오디오 탭 퀵 액션 -->
     <div id="music-quick-actions">
+      <button class="mqa-chip" onclick="triggerMusicChatAction('dj')" style="background:rgba(216,250,0,0.16);">🎧 AI DJ 선곡</button>
       <button class="mqa-chip" onclick="triggerMusicChatAction('translate')">🌐 가사 번역/분석</button>
       <button class="mqa-chip" onclick="triggerMusicChatAction('react')">💭 페어리 감상평</button>
       <button class="mqa-chip" onclick="triggerMusicChatAction('prescribe')">⚡ 오늘의 가사 브리핑</button>
@@ -256,20 +259,19 @@
       <div id="ms-tab-ai-stats" style="display:none; flex-direction:column; gap:12px;">
         <div class="ai-dj-box">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-weight:900; color:var(--lime); font-size:0.9rem;">🎧 FAIRY AI DJ</span>
-            <span style="font-size:0.68rem; color:var(--cyan); font-family:monospace;">H.D.D. DSP</span>
+            <span style="font-weight:900; color:var(--lime); font-size:0.9rem;">🎧 FAIRY AI DJ (오디오 채팅 통합)</span>
+            <span style="font-size:0.68rem; color:var(--cyan); font-family:monospace;">CHAT DJ</span>
+          </div>
+          <div style="font-size:0.74rem; color:#CBD5E1; line-height:1.45;">
+            이제 <b>🎵오디오 채팅</b>에서 원하는 분위기·가수·곡을 말씀하시면 페어리가 직접 선곡해 대기열에 추가하고 재생합니다.
           </div>
           <div class="quick-chip-container">
-            <button class="quick-chip" onclick="requestAiDjPlaylist('가사가 위로가 되고 비 오는 새벽에 어울리는 잔잔한 노래')">🌧️ 새벽·위로</button>
-            <button class="quick-chip" onclick="requestAiDjPlaylist('운동할 때 텐션과 심박수를 올리는 신나는 곡들')">⚡ 운동·텐션</button>
-            <button class="quick-chip" onclick="requestAiDjPlaylist('집중 작업할 때 어울리는 세련된 비트')">💻 집중 모드</button>
-            <button class="quick-chip" onclick="requestAiDjPlaylist('옛날 생각나는 아련하고 추억 돋는 플레이리스트')">📼 추억 아카이브</button>
+            <button class="quick-chip" onclick="sendAiDjToAudioChat('가사가 위로가 되고 비 오는 새벽에 어울리는 잔잔한 노래 골라서 대기열에 넣고 틀어줘')">🌧️ 새벽·위로</button>
+            <button class="quick-chip" onclick="sendAiDjToAudioChat('운동할 때 텐션 올리는 신나는 곡들 골라서 대기열에 넣고 틀어줘')">⚡ 운동·텐션</button>
+            <button class="quick-chip" onclick="sendAiDjToAudioChat('집중 작업할 때 어울리는 세련된 곡들 대기열에 추가해줘')">💻 집중 모드</button>
+            <button class="quick-chip" onclick="sendAiDjToAudioChat('추억 돋고 아련한 분위기의 노래들 선곡해서 틀어줘')">📼 추억 아카이브</button>
           </div>
-          <div style="display:flex; gap:6px;">
-            <input type="text" id="ai-dj-prompt-input" placeholder="원하는 분위기나 가사 키워드..." style="flex:1; padding:8px; background:#090B10; border:1px solid var(--cyan); color:#fff; font-size:0.8rem; border-radius:4px;">
-            <button id="ai-dj-btn" class="btn-save" style="padding:6px 12px; font-size:0.8rem;" onclick="requestAiDjPlaylist()">선곡</button>
-          </div>
-          <div id="ai-dj-comment-box" class="ai-dj-reply">"마스터, 원하는 음악적 조건을 입력하십시오. 음원 데이터베이스와 가사를 대조하여 최적의 대기열을 편성하겠습니다."</div>
+          <button class="btn-save" style="padding:8px; font-size:0.8rem;" onclick="closeMusicScreen(); switchChatRoom('music');">💬 오디오 채팅으로 이동해 AI DJ 요청하기 ▸</button>
         </div>
 
         <div style="background:#11151F; border:1.5px solid var(--cyan); border-radius:5px; padding:12px; display:flex; flex-direction:column; gap:8px;">
@@ -431,24 +433,46 @@
     </div>
   </div>
 
-  <!-- 프리 채팅 전용 설정 모달 -->
+  <!-- 프리 채팅 전용 설정 & 플러그인 모달 -->
   <div id="free-settings-modal" class="modal-overlay">
     <div class="modal-content" style="border-color:var(--pink);">
       <h3 style="color:var(--pink); border-left-color:var(--pink); justify-content:space-between;">
-        <span>🔓 프리 채팅 전용 설정 (H-0)</span>
-        <button type="button" id="btn-scan-h0" class="mini-action-btn" onclick="syncGithubH0Videos()" style="border-color:var(--lime); color:var(--lime);">🔄 H-0 폴더 스캔</button>
+        <span>🔓 프리 채팅 설정 & 플러그인</span>
+        <button type="button" id="btn-scan-h0" class="mini-action-btn" onclick="syncGithubH0Videos()" style="border-color:var(--lime); color:var(--lime);">🔄 H-0 스캔</button>
       </h3>
-      <label style="color:#FF85C0;">프리 채팅 전용 페르소나 & 시스템 프롬프트</label>
-      <textarea id="free-setting-prompt" style="min-height:130px;"></textarea>
+
+      <!-- 프리 채팅 플러그인(프리셋) 매니저 -->
+      <div class="free-plugin-box">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label style="color:var(--lime);">🧩 프리 채팅 플러그인 (프롬프트 + 감정태그 일괄 교체)</label>
+        </div>
+        <select id="free-plugin-select" onchange="loadSelectedFreePluginToEditor()"></select>
+        <div class="free-plugin-actions">
+          <button type="button" class="mini-action-btn" onclick="applySelectedFreePlugin()" style="background:var(--pink); border-color:var(--pink); color:#fff; font-weight:900;">⚡ 적용</button>
+          <button type="button" class="mini-action-btn" onclick="saveCurrentAsNewFreePlugin()" style="border-color:var(--lime); color:var(--lime);">💾 새저장</button>
+          <button type="button" class="mini-action-btn" onclick="overwriteSelectedFreePlugin()" style="border-color:var(--cyan); color:var(--cyan);">🔄 덮어쓰기</button>
+          <button type="button" class="mini-action-btn" onclick="deleteSelectedFreePlugin()" style="border-color:var(--danger); color:var(--danger);">🗑️ 삭제</button>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn-sync" style="padding:5px; font-size:0.7rem;" onclick="exportSingleFreePlugin()">📤 플러그인 코드 복사</button>
+          <button type="button" class="btn-sync" style="padding:5px; font-size:0.7rem;" onclick="importSingleFreePlugin()">📥 플러그인 불러오기</button>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <label style="color:#FF85C0;">프리 채팅 전용 페르소나 & 시스템 프롬프트</label>
+        <button type="button" class="mini-action-btn" onclick="openFullscreenPromptEditor('free')" style="border-color:var(--pink); color:#FF85C0;">⛶ 전체화면 편집</button>
+      </div>
+      <textarea id="free-setting-prompt" style="min-height:115px;"></textarea>
 
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <label style="color:var(--cyan);">🎬 H-0 배경 영상 ↔ 감정 태그 매핑</label>
         <button type="button" class="mini-action-btn" onclick="addFreeVideoTagRow()" style="background:var(--pink); border-color:var(--pink); color:#fff; font-weight:900;">+ 태그 추가</button>
       </div>
       <div style="font-size:0.72rem; color:#94A3B8; line-height:1.4;">
-        GitHub <b>H-0</b> 폴더의 파일명(예: <code>H-1.mp4</code>)과 감정 태그를 연결하세요. [▶] 버튼으로 배경을 바로 미리볼 수 있습니다.
+        GitHub <b>H-0</b> 폴더의 파일명(예: <code>H-1.mp4</code>)과 감정 태그를 연결하세요. [▶] 버튼으로 배경을 미리볼 수 있습니다.
       </div>
-      <div id="free-video-tags-list" style="display:flex; flex-direction:column; gap:7px; max-height:210px; overflow-y:auto;"></div>
+      <div id="free-video-tags-list" style="display:flex; flex-direction:column; gap:7px; max-height:190px; overflow-y:auto;"></div>
 
       <div style="display:flex; gap:8px;">
         <button class="btn-save" style="flex:1; background:var(--pink); color:#fff;" onclick="saveFreeSettings()">저장 및 적용</button>
@@ -603,7 +627,7 @@
 
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <label>메인 모드 페어리 시스템 프롬프트 (기본·한심 2종)</label>
-        <button type="button" class="mini-action-btn" onclick="openFullscreenPromptEditor()" style="border-color:var(--lime); color:var(--lime);">⛶ 전체화면 편집</button>
+        <button type="button" class="mini-action-btn" onclick="openFullscreenPromptEditor('main')" style="border-color:var(--lime); color:var(--lime);">⛶ 전체화면 편집</button>
       </div>
       <textarea id="setting-prompt"></textarea>
 
@@ -626,7 +650,7 @@
   <div id="fullscreen-prompt-modal" class="modal-overlay">
     <div class="modal-content">
       <h3 style="justify-content:space-between;">
-        <span>📝 메인 프롬프트 전체 편집</span>
+        <span id="fullscreen-prompt-title">📝 프롬프트 전체화면 편집</span>
         <button type="button" class="mini-action-btn" onclick="resetPromptToDefaultInEditor()" style="border-color:var(--lime); color:var(--lime);">기본값 복원</button>
       </h3>
       <textarea id="fullscreen-prompt-textarea"></textarea>
