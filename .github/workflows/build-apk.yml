@@ -57,7 +57,7 @@ jobs:
       - name: Add Android Platform
         run: npx cap add android
 
-      - name: Patch Android Notification Permissions
+      - name: Patch Android Permissions, Icon & Native Media Service
         run: npm run patch-android
 
       - name: Sync Capacitor Android
