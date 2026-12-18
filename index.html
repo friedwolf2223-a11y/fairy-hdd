@@ -910,6 +910,30 @@
     </div>
   </div>
 
+  <!-- 긴 코드 입력·복사 전용 모달 (플러그인 / 백업 / CSS — prompt() 화면 잘림 해결) -->
+  <div id="code-io-modal" class="modal-overlay">
+    <div class="modal-content">
+      <h3 style="justify-content:space-between;">
+        <span id="code-io-title" class="modal-title-text">CODE I/O // 코드 입력</span>
+        <span id="code-io-len" style="font-size:0.64rem; color:#8E99AD; font-family:var(--font-mono); flex-shrink:0;">0자</span>
+      </h3>
+      <div id="code-io-desc" style="font-size:0.72rem; color:#8E99AD; line-height:1.4;">
+        아래 입력칸에 코드를 붙여넣고 [적용]을 누르세요. 긴 코드도 칸 안에서 스크롤되어 버튼이 잘리지 않습니다.
+      </div>
+      <div class="code-io-tools">
+        <button type="button" id="code-io-paste-btn" class="mini-action-btn" onclick="pasteIntoCodeIoModal()" style="border-color:var(--cyan); color:var(--cyan);">클립보드 붙여넣기</button>
+        <button type="button" id="code-io-copy-btn" class="mini-action-btn" onclick="copyFromCodeIoModal()" style="border-color:var(--lime); color:var(--lime);">전체 복사</button>
+        <button type="button" id="code-io-clear-btn" class="mini-action-btn" onclick="clearCodeIoModal()">비우기</button>
+      </div>
+      <textarea id="code-io-textarea" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="여기에 코드를 붙여넣으세요..." oninput="updateCodeIoLength()"></textarea>
+      <div id="code-io-hint" style="font-size:0.68rem; color:var(--cyan); font-family:var(--font-mono); min-height:14px;"></div>
+      <div class="code-io-footer">
+        <button type="button" id="code-io-confirm-btn" class="btn-save" style="flex:1;" onclick="submitCodeIoModal()">적용</button>
+        <button type="button" class="btn-cancel" onclick="closeCodeIoModal()">닫기</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 전체화면 프롬프트 에디터 -->
   <div id="fullscreen-prompt-modal" class="modal-overlay">
     <div class="modal-content">

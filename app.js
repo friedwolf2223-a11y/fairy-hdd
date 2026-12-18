@@ -1505,6 +1505,7 @@ const FairyBackNav = {
 
   closeTopLayer() {
     // 최상단 모달부터 차례로 닫기
+    if (this.isVisible('code-io-modal')) { closeCodeIoModal(); return true; }
     if (this.isVisible('fullscreen-prompt-modal')) { closeFullscreenPromptEditor(); return true; }
     if (this.isVisible('playlist-picker-modal')) { closePlaylistTracksPicker(); return true; }
     if (this.isVisible('edit-track-modal')) { closeEditTrackMetaModal(); return true; }
@@ -1576,6 +1577,147 @@ const FairyBackNav = {
     return 'handled';
   }
 };
+
+/* ============================================================
+   2-D. 긴 코드 입력·복사 전용 모달 (안드로이드 WebView prompt 화면 잘림 방지)
+============================================================ */
+let codeIoState = {
+  mode: 'import',
+  onSubmit: null
+};
+
+function updateCodeIoLength() {
+  const ta = document.getElementById('code-io-textarea');
+  const lenEl = document.getElementById('code-io-len');
+  if (lenEl) lenEl.innerText = `${(ta?.value || '').length.toLocaleString()}자`;
+}
+
+function openCodeIoModal({ title, desc, initialValue = '', placeholder = '여기에 코드를 붙여넣으세요...', confirmLabel = '적용', mode = 'import', onSubmit = null }) {
+  codeIoState.mode = mode;
+  codeIoState.onSubmit = typeof onSubmit === 'function' ? onSubmit : null;
+
+  const isExport = mode === 'export';
+  const titleEl = document.getElementById('code-io-title');
+  const descEl = document.getElementById('code-io-desc');
+  const ta = document.getElementById('code-io-textarea');
+  const hint = document.getElementById('code-io-hint');
+  const pasteBtn = document.getElementById('code-io-paste-btn');
+  const clearBtn = document.getElementById('code-io-clear-btn');
+  const confirmBtn = document.getElementById('code-io-confirm-btn');
+
+  if (titleEl) titleEl.innerText = title || 'CODE I/O';
+  if (descEl) descEl.innerText = desc || '';
+  if (ta) {
+    ta.value = initialValue || '';
+    ta.readOnly = isExport;
+    ta.placeholder = placeholder;
+  }
+  if (hint) hint.innerText = '';
+  if (pasteBtn) pasteBtn.style.display = isExport ? 'none' : 'inline-block';
+  if (clearBtn) clearBtn.style.display = isExport ? 'none' : 'inline-block';
+  if (confirmBtn) {
+    confirmBtn.style.display = isExport ? 'none' : 'inline-block';
+    confirmBtn.innerText = confirmLabel || '적용';
+  }
+  updateCodeIoLength();
+
+  const modal = document.getElementById('code-io-modal');
+  if (modal) modal.style.display = 'flex';
+  if (ta) {
+    setTimeout(() => {
+      ta.focus();
+      if (isExport) ta.select();
+    }, 60);
+  }
+}
+
+function closeCodeIoModal() {
+  const modal = document.getElementById('code-io-modal');
+  if (modal) modal.style.display = 'none';
+  codeIoState.onSubmit = null;
+}
+
+async function pasteIntoCodeIoModal() {
+  const ta = document.getElementById('code-io-textarea');
+  const hint = document.getElementById('code-io-hint');
+  if (!ta) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        ta.value = text;
+        updateCodeIoLength();
+        if (hint) hint.innerText = 'OK // 클립보드에서 붙여넣었습니다.';
+        return;
+      }
+      if (hint) hint.innerText = 'WARN // 클립보드가 비어 있습니다.';
+      return;
+    }
+  } catch (e) {}
+  if (hint) hint.innerText = '입력칸을 길게 눌러 직접 붙여넣으세요.';
+  ta.focus();
+}
+
+async function copyFromCodeIoModal() {
+  const ta = document.getElementById('code-io-textarea');
+  const hint = document.getElementById('code-io-hint');
+  if (!ta || !ta.value) {
+    if (hint) hint.innerText = 'WARN // 복사할 내용이 없습니다.';
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(ta.value);
+    if (hint) hint.innerText = 'OK // 클립보드에 복사되었습니다.';
+    return;
+  } catch (e) {}
+  try {
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    const ok = document.execCommand('copy');
+    if (hint) hint.innerText = ok ? 'OK // 클립보드에 복사되었습니다.' : '전체 선택됨 — 길게 눌러 복사하세요.';
+  } catch (e) {
+    if (hint) hint.innerText = '전체 선택됨 — 길게 눌러 복사하세요.';
+  }
+}
+
+function clearCodeIoModal() {
+  const ta = document.getElementById('code-io-textarea');
+  const hint = document.getElementById('code-io-hint');
+  if (ta) {
+    ta.value = '';
+    updateCodeIoLength();
+    ta.focus();
+  }
+  if (hint) hint.innerText = '';
+}
+
+async function submitCodeIoModal() {
+  const ta = document.getElementById('code-io-textarea');
+  const hint = document.getElementById('code-io-hint');
+  const raw = ta ? ta.value : '';
+  if (!raw.trim()) {
+    if (hint) hint.innerText = 'WARN // 코드를 먼저 입력하거나 붙여넣으세요.';
+    return;
+  }
+  const cb = codeIoState.onSubmit;
+  if (!cb) {
+    closeCodeIoModal();
+    return;
+  }
+  const ok = await cb(raw);
+  if (ok) closeCodeIoModal();
+}
+
+function decodeBase64JsonSafe(rawCode) {
+  const sanitized = (rawCode || '').replace(/\s+/g, '');
+  if (!sanitized) throw new Error('빈 코드');
+  return JSON.parse(
+    decodeURIComponent(
+      Array.prototype.map.call(atob(sanitized), c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')
+    )
+  );
+}
 
 /* ============================================================
    3. 전역 상태 및 초기화
@@ -1826,7 +1968,17 @@ function copyThemeCssCode() {
   --bg-dim: ${uiTheme.bgDim};
   --scanline-opacity: ${uiTheme.scanline};
 }`;
-  navigator.clipboard?.writeText(css).then(() => alert('현재 설정의 theme.css 코드가 복사되었습니다.')).catch(() => prompt('theme.css 코드:', css));
+  const fallbackCopyCss = () => openCodeIoModal({
+    title: 'THEME CSS // 코드 복사',
+    desc: '자동 복사가 차단되어 표시했습니다. [전체 복사] 버튼을 누르세요.',
+    initialValue: css,
+    mode: 'export'
+  });
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(css).then(() => alert('현재 설정의 theme.css 코드가 복사되었습니다.')).catch(fallbackCopyCss);
+  } else {
+    fallbackCopyCss();
+  }
 }
 
 /* ============================================================
@@ -1989,28 +2141,50 @@ function exportSingleFreePlugin() {
   };
   try {
     const b64 = btoa(encodeURIComponent(JSON.stringify(payload)).replace(/%([0-9A-F]{2})/g, (m, p1) => String.fromCharCode('0x'+p1)));
-    navigator.clipboard.writeText(b64).then(() => alert('플러그인 코드가 클립보드에 복사되었습니다.')).catch(() => prompt('플러그인 코드:', b64));
+    const showModal = () => openCodeIoModal({
+      title: 'PLUGIN EXPORT // 플러그인 코드',
+      desc: '자동 복사가 차단되어 표시했습니다. [전체 복사] 버튼을 누르세요.',
+      initialValue: b64,
+      mode: 'export'
+    });
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(b64).then(() => alert('플러그인 코드가 클립보드에 복사되었습니다.')).catch(showModal);
+    } else {
+      showModal();
+    }
   } catch (e) { alert('내보내기 오류: ' + e.message); }
 }
 
 function importSingleFreePlugin() {
-  const code = prompt('가져올 프리 채팅 플러그인 코드를 붙여넣으세요:');
-  if (!code || !code.trim()) return;
-  try {
-    const d = JSON.parse(decodeURIComponent(Array.prototype.map.call(atob(code.trim()), c => '%'+('00'+c.charCodeAt(0).toString(16)).slice(-2)).join('')));
-    if (!d || typeof d.prompt !== 'string' || !Array.isArray(d.videoMap)) throw new Error('형식 불일치');
-    const newPlug = {
-      id: 'plug_' + Date.now(),
-      name: (d.name || '가져온 플러그인').trim(),
-      prompt: d.prompt,
-      videoMap: d.videoMap
-    };
-    freePlugins.push(newPlug);
-    applyPluginById(newPlug.id, false);
-    saveFreePluginsStorage();
-    loadSelectedFreePluginToEditor();
-    alert(`[${newPlug.name}] 플러그인을 불러와 적용했습니다.`);
-  } catch (e) { alert('올바른 플러그인 코드가 아닙니다.'); }
+  openCodeIoModal({
+    title: 'PLUGIN IMPORT // 플러그인 불러오기',
+    desc: '복사한 프리 채팅 플러그인 코드를 붙여넣고 [불러오기 및 적용]을 누르세요.',
+    placeholder: '프리 채팅 플러그인 코드(Base64) 붙여넣기...',
+    confirmLabel: '불러오기 및 적용',
+    mode: 'import',
+    onSubmit: (rawCode) => {
+      try {
+        const d = decodeBase64JsonSafe(rawCode);
+        if (!d || typeof d.prompt !== 'string' || !Array.isArray(d.videoMap)) throw new Error('형식 불일치');
+        const newPlug = {
+          id: 'plug_' + Date.now(),
+          name: (d.name || '가져온 플러그인').trim(),
+          prompt: d.prompt,
+          videoMap: d.videoMap
+        };
+        freePlugins.push(newPlug);
+        applyPluginById(newPlug.id, false);
+        saveFreePluginsStorage();
+        loadSelectedFreePluginToEditor();
+        alert(`[${newPlug.name}] 플러그인을 불러와 적용했습니다.`);
+        return true;
+      } catch (e) {
+        const hint = document.getElementById('code-io-hint');
+        if (hint) hint.innerText = 'ERROR // 올바른 플러그인 코드가 아닙니다.';
+        return false;
+      }
+    }
+  });
 }
 
 function normalizeH0VideoPath(rawFile) {
@@ -3433,33 +3607,57 @@ function resetPromptToDefaultInEditor() {
 }
 
 function exportData() {
-  const payload = { version: 58, settings, uiTheme, freeChatSettings, freePlugins, focusSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
+  const payload = { version: 59, settings, uiTheme, freeChatSettings, freePlugins, focusSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
   try {
     const b64 = btoa(encodeURIComponent(JSON.stringify(payload)).replace(/%([0-9A-F]{2})/g, (m, p1) => String.fromCharCode('0x'+p1)));
-    navigator.clipboard.writeText(b64).then(() => alert('전체 백업 코드가 복사되었습니다.')).catch(() => prompt('백업 코드:', b64));
+    const showModal = () => openCodeIoModal({
+      title: 'BACKUP EXPORT // 백업 코드',
+      desc: '자동 복사가 차단되어 표시했습니다. [전체 복사] 버튼을 누르세요.',
+      initialValue: b64,
+      mode: 'export'
+    });
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(b64).then(() => alert('전체 백업 코드가 복사되었습니다.')).catch(showModal);
+    } else {
+      showModal();
+    }
   } catch (e) { alert('백업 실패: ' + e.message); }
 }
-async function importData() {
-  const code = prompt('백업 코드를 붙여넣으세요:'); if (!code?.trim()) return;
-  try {
-    const d = JSON.parse(decodeURIComponent(Array.prototype.map.call(atob(code.trim()), c => '%'+('00'+c.charCodeAt(0).toString(16)).slice(-2)).join('')));
-    Object.assign(settings, d.settings || {});
-    if (d.uiTheme) { uiTheme = { ...DEFAULT_UI_THEME, ...d.uiTheme }; localStorage.setItem(STORAGE_KEY_UI_THEME, JSON.stringify(uiTheme)); applyUiThemeToDom(uiTheme); }
-    if (d.freeChatSettings) Object.assign(freeChatSettings, d.freeChatSettings);
-    if (Array.isArray(d.freePlugins) && d.freePlugins.length) { freePlugins = d.freePlugins; localStorage.setItem(STORAGE_KEY_FREE_PLUGINS, JSON.stringify(freePlugins)); }
-    if (d.focusSettings && typeof d.focusSettings === 'object') { Object.assign(focusSettings, d.focusSettings); FairyFocusEngine.saveToStorage(); await FairyFocusEngine.syncToNative(true); }
-    dailyHistory = d.dailyHistory || []; schedHistory = d.schedHistory || []; musicChatHistory = d.musicChatHistory || []; freeChatHistory = d.freeChatHistory || [];
-    schedules = d.schedules || []; musicCollections = d.musicCollections || musicCollections;
-    localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
-    localStorage.setItem(STORAGE_KEY_FREE_SETTINGS, JSON.stringify(freeChatSettings));
-    localStorage.setItem(STORAGE_KEY_DAILY, JSON.stringify(dailyHistory));
-    localStorage.setItem(STORAGE_KEY_SCHED_CHAT, JSON.stringify(schedHistory));
-    localStorage.setItem(STORAGE_KEY_MUSIC_CHAT, JSON.stringify(musicChatHistory));
-    localStorage.setItem(STORAGE_KEY_FREE_CHAT, JSON.stringify(freeChatHistory));
-    localStorage.setItem(STORAGE_KEY_SCHEDULES, JSON.stringify(schedules));
-    await saveCollectionsToStorage();
-    loadSettings(); renderFreePluginSelectors(); renderChatRoom(); updateQuestBanner(); NativeAlarmEngine.syncSchedules(schedules, false); closeSettings(); alert('복원이 완료되었습니다.');
-  } catch (e) { alert('올바른 백업 코드가 아닙니다.'); }
+function importData() {
+  openCodeIoModal({
+    title: 'BACKUP RESTORE // 백업 코드 복원',
+    desc: '저장해 둔 전체 백업 코드를 붙여넣고 [복원하기]를 누르세요.',
+    placeholder: '전체 백업 코드(Base64) 붙여넣기...',
+    confirmLabel: '복원하기',
+    mode: 'import',
+    onSubmit: async (rawCode) => {
+      try {
+        const d = decodeBase64JsonSafe(rawCode);
+        Object.assign(settings, d.settings || {});
+        if (d.uiTheme) { uiTheme = { ...DEFAULT_UI_THEME, ...d.uiTheme }; localStorage.setItem(STORAGE_KEY_UI_THEME, JSON.stringify(uiTheme)); applyUiThemeToDom(uiTheme); }
+        if (d.freeChatSettings) Object.assign(freeChatSettings, d.freeChatSettings);
+        if (Array.isArray(d.freePlugins) && d.freePlugins.length) { freePlugins = d.freePlugins; localStorage.setItem(STORAGE_KEY_FREE_PLUGINS, JSON.stringify(freePlugins)); }
+        if (d.focusSettings && typeof d.focusSettings === 'object') { Object.assign(focusSettings, d.focusSettings); FairyFocusEngine.saveToStorage(); await FairyFocusEngine.syncToNative(true); }
+        dailyHistory = d.dailyHistory || []; schedHistory = d.schedHistory || []; musicChatHistory = d.musicChatHistory || []; freeChatHistory = d.freeChatHistory || [];
+        schedules = d.schedules || []; musicCollections = d.musicCollections || musicCollections;
+        localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+        localStorage.setItem(STORAGE_KEY_FREE_SETTINGS, JSON.stringify(freeChatSettings));
+        localStorage.setItem(STORAGE_KEY_DAILY, JSON.stringify(dailyHistory));
+        localStorage.setItem(STORAGE_KEY_SCHED_CHAT, JSON.stringify(schedHistory));
+        localStorage.setItem(STORAGE_KEY_MUSIC_CHAT, JSON.stringify(musicChatHistory));
+        localStorage.setItem(STORAGE_KEY_FREE_CHAT, JSON.stringify(freeChatHistory));
+        localStorage.setItem(STORAGE_KEY_SCHEDULES, JSON.stringify(schedules));
+        await saveCollectionsToStorage();
+        loadSettings(); renderFreePluginSelectors(); renderChatRoom(); updateQuestBanner(); NativeAlarmEngine.syncSchedules(schedules, false); closeSettings();
+        alert('복원이 완료되었습니다.');
+        return true;
+      } catch (e) {
+        const hint = document.getElementById('code-io-hint');
+        if (hint) hint.innerText = 'ERROR // 올바른 백업 코드가 아닙니다.';
+        return false;
+      }
+    }
+  });
 }
 
 function toggleCleanMode() { document.body.classList.toggle('clean-mode'); }

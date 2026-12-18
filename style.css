@@ -1330,3 +1330,30 @@ body.clean-mode .bg-gradient-overlay { opacity: 0.04; }
   padding: 2px 5px;
   flex-shrink: 0;
 }
+
+/* 긴 코드 입력·복사 전용 모달 (안드로이드 WebView prompt() 잘림 방지) */
+#code-io-modal { z-index: 250; }
+#code-io-modal .modal-content {
+  max-height: 82dvh;
+  overflow: hidden;
+  border-left: 4px solid var(--pink);
+  gap: 8px;
+}
+#code-io-modal .modal-content h3 { border-left-color: var(--pink); color: #FF85C0; }
+.code-io-tools { display: flex; gap: 6px; flex-wrap: wrap; flex-shrink: 0; }
+#code-io-textarea {
+  flex: 1 1 auto !important;
+  min-height: 140px;
+  max-height: 44dvh;
+  overflow-y: auto;
+  resize: none;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.45;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  background: #090B10;
+  border: 1.5px solid #2E3648;
+  border-bottom: 2px solid var(--cyan);
+}
+.code-io-footer { display: flex; gap: 8px; flex-shrink: 0; }
