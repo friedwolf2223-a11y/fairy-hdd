@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fairy-hdd-v5';
+const CACHE_NAME = 'fairy-hdd-v6';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

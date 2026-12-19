@@ -840,17 +840,13 @@ ${taskSummary}
 
   try {
     const sysPrompt = `${settings.prompt || DEFAULT_PROMPT}${buildFocusSystemPromptSection()}`;
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${settings.model}:generateContent?key=${settings.apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: sysPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: interceptPrompt }] }],
-        generationConfig: { temperature: 0.85 }
-      })
+    const { text: reply } = await callGeminiWithResilience({
+      sysPrompt,
+      contents: [{ role: 'user', parts: [{ text: interceptPrompt }] }],
+      temperature: 0.85,
+      timeoutMs: 15000,
+      allowFallback: true
     });
-    const data = await res.json();
-    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || fallbackReply;
     document.getElementById('ai-typing-temp')?.remove();
     await playAiMessageSequence(reply, [{
       text: `BLOCKED // ${displayApp} 실행 차단됨 (잔여 의뢰 ${pending.length}건)`,
@@ -861,7 +857,7 @@ ${taskSummary}
   } catch (e) {
     document.getElementById('ai-typing-temp')?.remove();
     await playAiMessageSequence(fallbackReply, [{
-      text: `BLOCKED // ${displayApp} (오프라인 기본 응답)`,
+      text: `BLOCKED // ${displayApp} (${formatGeminiErrorKorean(e)})`,
       className: 'focus-action-chip'
     }]);
     dailyHistory.push({ role: 'model', parts: [{ text: fallbackReply }] });
@@ -3350,23 +3346,31 @@ async function playAiMessageSequence(fullText, actionLogs = []) {
 }
 
 async function sendMessage() {
+  if (isSendingChat) return;
   const inp = document.getElementById('user-input'), btn = document.getElementById('send-btn'), text = inp.value.trim();
   if (!text) return;
   if (!settings.apiKey) { alert('[SYS -> 시스템 설정]에서 API 키를 입력해 주십시오.'); openSettings(); return; }
 
+  const targetRoom = currentRoom;
   const box = document.getElementById('chat-box');
-  box.appendChild(renderMessage('user', text)); box.scrollTop = box.scrollHeight;
-  inp.value = ''; btn.disabled = true;
+  const userBubbleEl = renderMessage('user', text);
+  box.appendChild(userBubbleEl); box.scrollTop = box.scrollHeight;
+  inp.value = ''; btn.disabled = true; isSendingChat = true;
 
   const hist = getActiveHistoryArray();
   hist.push({ role: 'user', parts: [{ text }] });
+  let userTurnKept = false;
 
   const typing = document.createElement('div'); typing.className = 'msg-group ai-group'; typing.id = 'ai-typing-temp';
-  typing.innerHTML = `<div class="ai-avatar-anchor"><img class="ai-avatar-img" src="${getAvatarSrc()}"><div class="ai-sys-badge">${currentRoom==='free'?'H-0':'AI'}</div></div><div><span class="ai-sender-name">${settings.name||'FAIRY'}</span></div><div class="narration">[PROCESSING] 연산 중<span class="thinking-dots">...</span></div>`;
+  typing.innerHTML = `<div class="ai-avatar-anchor"><img class="ai-avatar-img" src="${getAvatarSrc()}"><div class="ai-sys-badge">${targetRoom==='free'?'H-0':'AI'}</div></div><div><span class="ai-sender-name">${settings.name||'FAIRY'}</span></div><div class="narration">[PROCESSING] 연산 중<span class="thinking-dots">...</span></div>`;
   box.appendChild(typing); box.scrollTop = box.scrollHeight;
+  const setTypingStatus = (msg) => {
+    const nar = typing.querySelector('.narration');
+    if (nar) nar.textContent = msg;
+  };
 
   let sysPrompt = '';
-  if (currentRoom === 'free') {
+  if (targetRoom === 'free') {
     const tagLines = freeChatSettings.videoMap.map(m => `- [감정:${m.tag}] : ${m.desc || m.tag + ' 상황'}`).join('\n');
     sysPrompt = `${freeChatSettings.prompt || DEFAULT_FREE_PROMPT}
 
@@ -3385,25 +3389,27 @@ ${tagLines}`;
 - 삭제: [ACTION:DELETE|핵심단어]
 [메인 감정 태그 제한: 반드시 [감정:기본] 또는 [감정:한심] 중 하나만 문장 맨 앞에 출력]`;
     if (focusSettings.enabled || focusPendingNegotiationPkg) { sysPrompt += buildFocusSystemPromptSection(); }
-    if (currentRoom === 'music') {
+    if (targetRoom === 'music') {
       const ct = playQueue[queueIndex];
       const allTracks = getAllUniqueTracks();
       const catalogStr = allTracks.length
-        ? allTracks.slice(0, 120).map(t => `ID:${t.id}|제목:${t.title}|가수:${t.artist||'미상'}|무드:${t.mood||'감성'}`).join('\n')
+        ? allTracks.slice(0, 120).map(t => `${t.id}|${t.title}|${t.artist||'?'}|${t.mood||'감성'}`).join('\n')
         : '(동기화된 음원 없음)';
+      const needsFullLyrics = /가사|번역|분석|해석|퀴즈|구절|뜻|의미/.test(text);
+      const lyricsLimit = needsFullLyrics ? 2200 : 800;
       sysPrompt += ct ? `
 
 [현재 재생 트랙]
 곡명:${ct.title} | 가수:${ct.artist||'미상'}
 가사:
-${(ct.lyrics||'가사 없음').slice(0,2200)}` : '\n\n[현재 재생 트랙 없음]';
+${(ct.lyrics||'가사 없음').slice(0, lyricsLimit)}` : '\n\n[현재 재생 트랙 없음]';
       sysPrompt += `
 
-[보유 음원 데이터베이스 (FAIRY AI DJ)]
+[보유 음원 목록 (ID|제목|가수|무드)]
 ${catalogStr}
 
 [★ AI DJ 오디오 자동 제어 프로토콜]
-마스터가 노래를 틀어달라거나 분위기·가수·곡명 추천/선곡/대기열 추가를 요청하면, 위 [보유 음원 데이터베이스]에서 어울리는 곡 1~6개의 숫자 ID를 골라 답변 맨 끝에 아래 태그 중 하나를 출력하세요:
+마스터가 노래를 틀어달라거나 분위기·가수·곡명 추천/선곡/대기열 추가를 요청하면, 위 [보유 음원 목록]에서 어울리는 곡 1~6개의 숫자 ID를 골라 답변 맨 끝에 아래 태그 중 하나를 출력하세요:
 - 바로 선곡 재생: [MUSIC_ACTION:PLAY|ID1,ID2,ID3]
 - 현재 대기열에 추가: [MUSIC_ACTION:QUEUE|ID1,ID2,ID3]
 - 재생 제어: [MUSIC_ACTION:NEXT] / [MUSIC_ACTION:PREV] / [MUSIC_ACTION:PAUSE] / [MUSIC_ACTION:RESUME]`;
@@ -3411,27 +3417,272 @@ ${catalogStr}
   }
 
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${settings.model}:generateContent?key=${settings.apiKey}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: sysPrompt }] }, contents: hist.slice(-12), generationConfig: { temperature: 0.82 } })
+    const safeContents = buildSafeContents(hist, 12);
+    const { text: reply, fallbackUsed, retried } = await callGeminiWithResilience({
+      sysPrompt,
+      contents: safeContents,
+      temperature: 0.82,
+      timeoutMs: 18000,
+      allowFallback: true,
+      onStatus: setTypingStatus
     });
-    const data = await res.json();
-    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || '[감정:기본] "명령을 수신했습니다, 마스터."';
     const actionLogs = [];
-    if (currentRoom !== 'free') {
+    if (targetRoom !== 'free') {
       actionLogs.push(...executeAiScheduleActions(reply));
-      if (currentRoom === 'music') actionLogs.push(...executeAiMusicActions(reply));
+      if (targetRoom === 'music') actionLogs.push(...executeAiMusicActions(reply));
       actionLogs.push(...executeAiFocusActions(reply));
+    }
+    if (fallbackUsed) {
+      actionLogs.push('AUTO FALLBACK // 지연·오류로 Flash-Lite 모델로 전환 응답');
+    } else if (retried) {
+      actionLogs.push('RETRY OK // 자동 재시도 후 응답 수신');
     }
     document.getElementById('ai-typing-temp')?.remove();
     await playAiMessageSequence(reply, actionLogs);
     hist.push({ role: 'model', parts: [{ text: reply }] });
+    userTurnKept = true;
     const keyMap = { daily: STORAGE_KEY_DAILY, sched: STORAGE_KEY_SCHED_CHAT, music: STORAGE_KEY_MUSIC_CHAT, free: STORAGE_KEY_FREE_CHAT };
-    localStorage.setItem(keyMap[currentRoom], JSON.stringify(hist));
+    localStorage.setItem(keyMap[targetRoom], JSON.stringify(hist));
   } catch (e) {
     document.getElementById('ai-typing-temp')?.remove();
-    box.appendChild(renderMessage('ai', `[감정:한심] *경고창이 점멸한다.* "통신 오류입니다: ${e.message}"`));
-  } finally { btn.disabled = false; inp.focus(); }
+    if (!userTurnKept && hist.length && hist[hist.length - 1].role === 'user' && hist[hist.length - 1].parts?.[0]?.text === text) {
+      hist.pop();
+    }
+    appendChatErrorWithRetry(box, e, text, userBubbleEl);
+  } finally {
+    isSendingChat = false;
+    btn.disabled = false;
+    inp.focus();
+  }
+}
+
+/* ============================================================
+   7-A. Gemini API 안정화 엔진 (타임아웃 · 오류코드 표시 · 자동 재시도 · Flash-Lite 폴백)
+============================================================ */
+let isSendingChat = false;
+
+function buildSafeContents(rawHist, limit = 12) {
+  const sliced = (Array.isArray(rawHist) ? rawHist.slice(-limit) : []).filter(
+    m => m && (m.role === 'user' || m.role === 'model') && typeof m.parts?.[0]?.text === 'string' && m.parts[0].text.trim()
+  );
+  const normalized = [];
+  for (const m of sliced) {
+    const text = m.parts[0].text;
+    const prev = normalized[normalized.length - 1];
+    if (prev && prev.role === m.role) {
+      prev.parts[0].text += '\n' + text;
+    } else {
+      normalized.push({ role: m.role, parts: [{ text }] });
+    }
+  }
+  while (normalized.length > 1 && normalized[0].role !== 'user') {
+    normalized.shift();
+  }
+  return normalized;
+}
+
+function isTransientGeminiError(err) {
+  if (!err) return false;
+  if (err.isTimeout) return true;
+  if (err.httpStatus === 429 || err.httpStatus === 500 || err.httpStatus === 502 || err.httpStatus === 503 || err.httpStatus === 504) return true;
+  if (err.apiStatus === 'RESOURCE_EXHAUSTED' || err.apiStatus === 'UNAVAILABLE' || err.apiStatus === 'INTERNAL') return true;
+  if (err.isNetwork) return true;
+  return false;
+}
+
+function formatGeminiErrorKorean(err) {
+  if (!err) return '알 수 없는 오류입니다.';
+  if (err.isTimeout) {
+    return `응답 시간 초과 (${Math.round((err.timeoutMs || 18000) / 1000)}초) — 야간 API 혼잡 또는 해외 네트워크 지연일 가능성이 높습니다.`;
+  }
+  if (err.httpStatus === 429 || err.apiStatus === 'RESOURCE_EXHAUSTED') {
+    return '호출 한도 초과 (429) — 분당 또는 일일 사용 한도에 도달했습니다. 잠시 후 다시 보내거나 모델을 확인하세요.';
+  }
+  if ([500, 502, 503, 504].includes(err.httpStatus) || err.apiStatus === 'UNAVAILABLE' || err.apiStatus === 'INTERNAL') {
+    return `구글 API 서버 과부하 (${err.httpStatus || err.apiStatus}) — 일시 지연 상태이니 잠시 후 다시 시도해 보세요.`;
+  }
+  if (err.httpStatus === 401 || err.httpStatus === 403 || err.apiStatus === 'PERMISSION_DENIED' || err.apiStatus === 'UNAUTHENTICATED') {
+    return `API 키 인증 오류 (${err.httpStatus || 403}) — 시스템 설정의 Google AI Studio 키를 확인하세요.`;
+  }
+  if (err.httpStatus === 404 || err.apiStatus === 'NOT_FOUND') {
+    return `모델 오류 (404) — 설정된 CORE MODEL(${err.model || settings.model})을 찾을 수 없습니다.`;
+  }
+  if (err.httpStatus === 400 || err.apiStatus === 'INVALID_ARGUMENT') {
+    return `요청 형식 오류 (400) — ${(err.apiMessage || '대화 기록 또는 API 키를 확인하세요.').slice(0, 100)}`;
+  }
+  if (err.blockReason) {
+    return `응답 차단 (${err.blockReason}) — 필터 또는 정책으로 빈 응답이 돌아왔습니다. 문구를 바꿔 보내 보세요.`;
+  }
+  if (err.isNetwork) {
+    return '네트워크 연결 실패 — 와이파이와 모바일 데이터(5G/LTE) 전환 후 다시 시도해 보세요.';
+  }
+  return `API 오류${err.httpStatus ? ' (' + err.httpStatus + ')' : ''}: ${(err.message || err.apiMessage || '응답 없음').slice(0, 120)}`;
+}
+
+async function fetchGeminiOnce({ model, sysPrompt, contents, temperature, timeoutMs }) {
+  const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.apiKey)}`;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: ctrl ? ctrl.signal : undefined,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents,
+        generationConfig: { temperature }
+      })
+    });
+    let data = null;
+    try { data = await res.json(); } catch (parseErr) { data = null; }
+
+    if (!res.ok || data?.error) {
+      const err = new Error(data?.error?.message || `HTTP ${res.status}`);
+      err.httpStatus = res.status;
+      err.apiStatus = data?.error?.status || '';
+      err.apiMessage = data?.error?.message || '';
+      err.model = model;
+      throw err;
+    }
+
+    const candidate = data?.candidates?.[0];
+    const replyText = candidate?.content?.parts?.map(p => p?.text || '').join('').trim() || '';
+    if (!replyText) {
+      const reason = data?.promptFeedback?.blockReason || candidate?.finishReason || 'EMPTY_RESPONSE';
+      const err = new Error(`빈 응답 (${reason})`);
+      err.blockReason = reason;
+      err.model = model;
+      throw err;
+    }
+    return replyText;
+  } catch (e) {
+    if (e.name === 'AbortError') {
+      const te = new Error('Timeout');
+      te.isTimeout = true;
+      te.timeoutMs = timeoutMs;
+      te.model = model;
+      throw te;
+    }
+    if (!e.httpStatus && !e.blockReason && (e instanceof TypeError || /failed to fetch|networkerror/i.test(e.message || ''))) {
+      e.isNetwork = true;
+      e.model = model;
+    }
+    throw e;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function callGeminiWithResilience({ sysPrompt, contents, temperature = 0.82, timeoutMs = 18000, allowFallback = true, onStatus = null }) {
+  const primary = (settings.model || 'gemini-3.5-flash-lite').trim();
+  const fallbackModel = 'gemini-3.5-flash-lite';
+  const plan = [{ model: primary, timeoutMs, isFallback: false }];
+  if (allowFallback && primary !== fallbackModel) {
+    plan.push({ model: fallbackModel, timeoutMs: Math.min(timeoutMs, 15000), isFallback: true });
+  } else if (allowFallback) {
+    plan.push({ model: primary, timeoutMs: Math.min(timeoutMs, 15000), isFallback: false });
+  }
+
+  let lastErr = null;
+  for (let i = 0; i < plan.length; i++) {
+    const step = plan[i];
+    try {
+      const text = await fetchGeminiOnce({
+        model: step.model,
+        sysPrompt,
+        contents,
+        temperature,
+        timeoutMs: step.timeoutMs
+      });
+      return {
+        text,
+        usedModel: step.model,
+        retried: i > 0,
+        fallbackUsed: i > 0 && step.isFallback
+      };
+    } catch (err) {
+      lastErr = err;
+      const canRetry = (i < plan.length - 1) && isTransientGeminiError(err);
+      if (!canRetry) throw err;
+      const nextStep = plan[i + 1];
+      if (typeof onStatus === 'function') {
+        const reasonTag = err.isTimeout ? '시간초과' : (err.httpStatus || err.apiStatus || '지연');
+        onStatus(nextStep.isFallback
+          ? `[FALLBACK] ${reasonTag} 감지 — Flash-Lite로 전환 재시도 중...`
+          : `[RETRY] ${reasonTag} 감지 — 자동 재시도 중...`);
+      }
+      await new Promise(r => setTimeout(r, err.isTimeout ? 400 : 1200));
+    }
+  }
+  throw lastErr;
+}
+
+function appendChatErrorWithRetry(box, err, originalText, failedUserBubbleEl) {
+  const g = document.createElement('div');
+  g.className = 'msg-group ai-group';
+
+  const anchor = document.createElement('div');
+  anchor.className = 'ai-avatar-anchor';
+  const img = document.createElement('img');
+  img.className = 'ai-avatar-img';
+  img.src = getAvatarSrc();
+  const badge = document.createElement('div');
+  badge.className = 'ai-sys-badge';
+  badge.textContent = currentRoom === 'free' ? 'H-0' : 'AI';
+  anchor.appendChild(img);
+  anchor.appendChild(badge);
+  g.appendChild(anchor);
+
+  const nameWrap = document.createElement('div');
+  const nameSpan = document.createElement('span');
+  nameSpan.className = 'ai-sender-name';
+  nameSpan.textContent = settings.name || 'FAIRY';
+  if (currentRoom === 'free') {
+    nameSpan.style.color = 'var(--pink)';
+    nameSpan.style.borderColor = 'var(--pink)';
+  }
+  nameWrap.appendChild(nameSpan);
+  g.appendChild(nameWrap);
+
+  const chip = document.createElement('div');
+  chip.className = 'focus-action-chip';
+  chip.style.cssText = 'display:flex; flex-direction:column; gap:6px; max-width:96%;';
+
+  const msgSpan = document.createElement('span');
+  msgSpan.textContent = `ERR // ${formatGeminiErrorKorean(err)}`;
+  chip.appendChild(msgSpan);
+
+  const btnRow = document.createElement('div');
+  btnRow.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap;';
+
+  const retryBtn = document.createElement('button');
+  retryBtn.type = 'button';
+  retryBtn.className = 'mini-action-btn';
+  retryBtn.style.cssText = 'border-color:var(--lime); color:var(--lime);';
+  retryBtn.textContent = '다시 보내기';
+  retryBtn.onclick = () => {
+    if (isSendingChat) return;
+    g.remove();
+    if (failedUserBubbleEl && failedUserBubbleEl.parentNode) failedUserBubbleEl.remove();
+    const inp = document.getElementById('user-input');
+    if (inp) inp.value = originalText;
+    sendMessage();
+  };
+  btnRow.appendChild(retryBtn);
+
+  const cfgBtn = document.createElement('button');
+  cfgBtn.type = 'button';
+  cfgBtn.className = 'mini-action-btn';
+  cfgBtn.style.cssText = 'border-color:var(--cyan); color:var(--cyan);';
+  cfgBtn.textContent = '모델/키 설정';
+  cfgBtn.onclick = () => openSettings();
+  btnRow.appendChild(cfgBtn);
+
+  chip.appendChild(btnRow);
+  g.appendChild(chip);
+  box.appendChild(g);
+  box.scrollTop = box.scrollHeight;
 }
 
 /* ============================================================
@@ -3607,7 +3858,7 @@ function resetPromptToDefaultInEditor() {
 }
 
 function exportData() {
-  const payload = { version: 59, settings, uiTheme, freeChatSettings, freePlugins, focusSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
+  const payload = { version: 60, settings, uiTheme, freeChatSettings, freePlugins, focusSettings, dailyHistory, schedHistory, musicChatHistory, freeChatHistory, schedules, musicCollections };
   try {
     const b64 = btoa(encodeURIComponent(JSON.stringify(payload)).replace(/%([0-9A-F]{2})/g, (m, p1) => String.fromCharCode('0x'+p1)));
     const showModal = () => openCodeIoModal({
